@@ -11,6 +11,42 @@ The workflow follows a sequential process:
 
 This approach combines deterministic pandas-based analysis with LLM-powered interpretation.
 
+### Analysis Steps
+
+The graph runs eight analysis steps in a fixed order. Each one is followed by an `extract_observations` node, and the run ends with `synthesize_findings`:
+
+```
+profile_dataset → analyze_missingness → analyze_duplicates → analyze_validity →
+analyze_outliers → analyze_dates → compute_aggregates → analyze_relationships →
+synthesize_findings
+```
+
+| Step | What it checks |
+|------|----------------|
+| `profile_dataset` | Shape, column names, dtypes, a numeric summary (`describe()`), and the top 10 values of each text column |
+| `analyze_missingness` | Missing count and % per column, columns over 20% missing, and complete rows |
+| `analyze_duplicates` | Exact duplicate rows; repeated values in likely ID columns (≥95% unique); rows that match on everything except their ID. That last check flags *possible* duplicates only, because columns with few distinct values often match by coincidence |
+| `analyze_validity` | Placeholder values (`unknown`, `error`, `-999`, …), the same category spelled differently, extra spaces, text in number columns, a few negatives in otherwise positive columns, empty and constant columns, formulas that hold for most rows but not all (e.g. `total = quantity × price`), and categories that almost always go with one value, along with their exceptions |
+| `analyze_outliers` | Per number column: min/median/max, skew and shape, % zeros and negatives, spikes (one value in ≥50% of rows), and outliers by the IQR rule (1.5×IQR, with "extreme" beyond 3×IQR) |
+| `analyze_dates` | Per date column: range, values that aren't dates, future and pre-1900 dates, rows per month (or per year for spans over 3 years), rows per weekday, the largest gap, and spike days (more than 3× the median day) |
+| `compute_aggregates` | Mean and median of up to 8 number columns, overall and for the top 12 groups of up to 3 grouping columns (smaller groups go into "Other") |
+| `analyze_relationships` | Number vs number: Pearson and Spearman. Category vs number: eta squared. Category vs category: Cramér's V. Each is labelled strong (≥0.7), moderate (≥0.4), weak (≥0.2) or negligible |
+
+### Column Roles
+
+Every step except `profile_dataset` and `analyze_missingness` classifies columns with `prepare_columns()`. It uses only the column values, never the names:
+
+- **numeric**: measurements to summarize and correlate. Text columns where ≥90% of values parse as numbers are converted and included.
+- **categorical**: columns to group by, with 2–50 distinct values. Includes booleans and 0/1 columns.
+- **id_like**: unique on every row; left out of the analysis.
+- **date**: text columns where ≥90% of values parse as dates.
+- **high_cardinality**: text columns with too many values to group by.
+
+The thresholds are constants at the top of `eda_workflow/eda_workflow.py`, along with the list of placeholder text and sentinel numbers that the validity step looks for:
+- `MAX_GROUPS` (50)
+- `PARSE_THRESHOLD` (0.9)
+- `RULE_THRESHOLD` (0.8): the share of rows a formula or category rule must hold for
+
 ## Setup
 
 ### Prerequisites
@@ -97,8 +133,10 @@ workflow.invoke_workflow("data/cafe_sales.csv")
 summary = workflow.get_summary()              # str
 recommendations = workflow.get_recommendations()  # list[str]
 observations = workflow.get_observations()    # dict[str, list[str]]
-results = workflow.get_results()              # dict
+results = workflow.get_results()              # dict, keyed by step name
 ```
+
+`results` and `observations` are keyed by step name (for example `results["analyze_validity"]`). If no model is passed, the analysis steps still run, but `observations` stays empty and the summary reads "No LLM provided for synthesis".
 
 ### Running the Example
 
@@ -106,17 +144,39 @@ results = workflow.get_results()              # dict
 poetry run python example_usage.py
 ```
 
-This runs a full analysis on the sample dataset and prints the results for each step.
+This script:
+1. Saves a diagram of the LangGraph workflow to `graph.png`, overwriting the existing file.
+2. Runs the full analysis on `data/cafe_sales.csv`.
+3. Prints each step's results followed by its observations.
+4. Prints the final summary and recommendations.
+
+### Using Your Own Dataset
+
+`invoke_workflow()` reads files with `pd.read_csv`, so the input must be a CSV. To analyze a different file, change `data_path` in `example_usage.py` or pass the path to `invoke_workflow()`. The `.gitignore` excludes everything in `data/` except `cafe_sales.csv`, so datasets you add there won't be committed.
+
+### Prompts
+
+The LLM prompts live in `eda_workflow/prompts/`:
+- `extract_observations_*.txt`: asks for 1–2 specific, actionable observations per step. Each must name the column and cite the metric, and must use only values from that step's results.
+- `synthesize_findings_*.txt`: turns all observations into a 2–3 sentence summary and 3–5 recommendations.
+
+Edit these files to change the LLM's tone or focus without touching the code.
+
+## Known Limitations
+
+- **`log` / `log_path` do nothing yet.** Setting `log=True` creates the log directory (by default `logs/`), but no results are written to it.
+- **`profile_dataset` uses raw pandas dtypes.** Date columns stored as text show up there as categorical. The later steps use `prepare_columns()`, which identifies them correctly.
+- **The LLM can over-interpret results.** For example, it may treat the duplicates step's "possible duplicates" as real or suggest transforms for mild skew. Check its recommendations against the raw `results` before acting on them.
 
 ## Project Structure
 
 ```
-eda-agent/
+eda-workflow-start/
 ├── data/
-│   └── cafe_sales.csv             # Sample dataset
+│   └── cafe_sales.csv             # Sample dataset (the only data file tracked in git)
 ├── eda_workflow/
 │   ├── __init__.py
-│   ├── eda_workflow.py             # Main workflow class and graph
+│   ├── eda_workflow.py            # Main workflow class, analysis steps and graph
 │   └── prompts/                   # LLM prompt templates
 │       ├── extract_observations_system.txt
 │       ├── extract_observations_human.txt
@@ -124,9 +184,11 @@ eda-agent/
 │       └── synthesize_findings_human.txt
 ├── .env.example                   # Environment variable template
 ├── example_usage.py               # Example script
+├── graph.png                      # Workflow diagram, generated by example_usage.py (git-ignored)
+├── EDA_Workflow_Map.pdf           # "EDA Workflow Map" reference document, 5 pages (git-ignored)
 ├── pyproject.toml                 # Dependencies configuration
 ├── poetry.lock                    # Locked dependency versions
 └── README.md
 ```
 
-**Important**: The `poetry.lock` file is committed to ensure all users get identical, tested dependency versions.
+**Important**: The `poetry.lock` file is committed to ensure all users get identical, tested dependency versions. `graph.png` and `EDA_Workflow_Map.pdf` are listed in `.gitignore`, so they stay local.

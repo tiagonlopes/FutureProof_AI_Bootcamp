@@ -48,6 +48,10 @@ results = workflow.get_results()
 analysis_steps = [
     ("profile_dataset", "Dataset Profile"),
     ("analyze_missingness", "Missingness Analysis"),
+    ("analyze_duplicates", "Duplicates Analysis"),
+    ("analyze_validity", "Validity Analysis"),
+    ("analyze_outliers", "Outliers and Distributions"),
+    ("analyze_dates", "Dates Analysis"),
     ("compute_aggregates", "Aggregates Analysis"),
     ("analyze_relationships", "Relationships Analysis"),
 ]

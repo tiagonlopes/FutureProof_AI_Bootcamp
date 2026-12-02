@@ -33,6 +33,7 @@ venv/
 
 # Generated files
 graph.png
+EDA_Workflow_Map.pdf
 ENV/
 env/
 .venv
