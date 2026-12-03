@@ -208,10 +208,15 @@ def make_lightweight_data_cleaning_agent(
             2. Impute missing values (mean for numeric, mode for categorical)
             3. Remove duplicate rows
             4. Review the dataset for outliers and remove them if they represent less than 1% of the data. Otherwise, handle them appropriately (e.g., capping, transformation).
-            5. Ensure all columns titles are standardized (e.g., lowercase, no spaces, underscores instead of spaces).
-            6. All text columns should be stripped of leading/trailing whitespace and converted to lowercase.
-            7. Data type standardization: Ensure that each column has the appropriate data type (e.g., numeric, categorical, datetime).
-        
+            5. All text columns should be stripped of leading/trailing whitespace and converted to lowercase.
+            6. Data type standardization: Ensure that each column has the appropriate data type (e.g., numeric, categorical, datetime).
+            7. LAST STEP: Standardize all column titles (e.g., lowercase, no spaces, underscores instead of spaces).
+
+            Column naming rules:
+            - Use the original column names (exactly as shown in the Dataset Summary) in steps 1-6.
+            - Rename columns only in step 7, immediately before returning.
+            - Do not use any column name or saved list of columns after renaming them.
+
 
             User Instructions:
             {user_instructions}
