@@ -10,7 +10,7 @@ The agent follows a simple workflow:
 3. **Execute**: Runs the generated code to clean your data
 4. **Retry**: Automatically fixes errors if the generated code fails (up to 3 attempts)
 
-By default the agent removes columns with more than 40% missing values, imputes missing values (mean for numeric, mode for categorical), removes duplicate rows, handles outliers, standardizes column names (lowercase, underscores), strips and lowercases text columns, and standardizes data types. The generated code may only use pandas, numpy and scikit-learn.
+By default the agent removes columns with more than 40% missing values, imputes missing values (mean for numeric, mode for categorical), removes duplicate rows, handles outliers, strips and lowercases text columns, standardizes data types, and finally standardizes column names (lowercase, underscores). Column renaming is always the last step, so the generated code never uses an original column name after it has been renamed. The generated code may only use pandas, numpy and scikit-learn.
 
 This approach combines the flexibility of LLMs with the reliability of pandas operations.
 
