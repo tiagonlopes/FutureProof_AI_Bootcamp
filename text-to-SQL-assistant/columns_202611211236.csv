@@ -1,0 +1,14 @@
+"table_schema","table_name","column_name","data_type","is_nullable","column_description"
+marts,user_activity_metrics,date,date,NO,Calendar date associated with the metric. Each row represents one day of activity.
+marts,user_activity_metrics,dau,integer,NO,Daily Active Users: number of distinct users who had at least one session on this exact date.
+marts,user_activity_metrics,wau,integer,NO,"Weekly Active Users: number of distinct users who had at least one session within the 7-day period ending on this date. 
+ Used to measure medium-term engagement trends."
+marts,user_activity_metrics,mau,integer,NO,"Monthly Active Users: number of distinct users who had at least one session within the 30-day period ending on this date. 
+ A core product metric used to track long-term engagement and calculate DAU/MAU stickiness ratios."
+marts,user_revenue_summary,user_id,integer,YES,
+marts,user_revenue_summary,country,character varying,YES,
+marts,user_revenue_summary,signup_date,timestamp without time zone,YES,
+marts,user_revenue_summary,plan,character varying,YES,
+marts,user_revenue_summary,total_payments,bigint,YES,
+marts,user_revenue_summary,total_revenue_usd,numeric,YES,
+marts,user_revenue_summary,last_payment_date,timestamp without time zone,YES,

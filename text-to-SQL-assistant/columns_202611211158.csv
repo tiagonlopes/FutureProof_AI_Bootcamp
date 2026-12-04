@@ -1,0 +1,27 @@
+"table_schema","table_name","column_name","data_type","is_nullable","column_description"
+public,payments,payment_id,integer,NO,Unique identifier for the payment.
+public,payments,subscription_id,integer,NO,Foreign key linking to the subscriptions table.
+public,payments,payment_date,timestamp without time zone,NO,Date when the payment was made.
+public,payments,amount_usd,numeric,NO,The payment amount in USD.
+public,payments,method,character varying,NO,"The payment method used (e.g., card, paypal)."
+public,sessions,session_id,integer,NO,Unique identifier for the session.
+public,sessions,user_id,integer,NO,Foreign key linking to the users table.
+public,sessions,session_date,timestamp without time zone,NO,Date and time when the session occurred.
+public,sessions,duration_minutes,integer,NO,Duration of the session in minutes.
+public,sessions,activity_type,character varying,NO,"The main activity performed during the session (e.g., browse, listen, read)."
+public,subscriptions,subscription_id,integer,NO,Unique identifier for the subscription.
+public,subscriptions,user_id,integer,NO,Foreign key linking to the users table.
+public,subscriptions,plan,character varying,NO,"The subscription plan (e.g., free, monthly, annual)."
+public,subscriptions,start_date,timestamp without time zone,NO,Date when the subscription started.
+public,subscriptions,end_date,timestamp without time zone,YES,Date when the subscription ended (if applicable).
+public,subscriptions,status,character varying,NO,"Current status of the subscription (e.g., active, canceled, expired)."
+public,trials,trial_id,integer,NO,
+public,trials,user_id,integer,NO,
+public,trials,started_at,timestamp without time zone,NO,
+public,trials,ends_at,timestamp without time zone,NO,
+public,trials,outcome,character varying,YES,
+public,trials,outcome_at,timestamp without time zone,YES,
+public,users,user_id,integer,NO,Unique identifier for the user.
+public,users,signup_date,timestamp without time zone,NO,Date and time when the user signed up.
+public,users,country,character varying,NO,"User's country, based on IP geolocation during signup."
+public,users,device_type,character varying,NO,"The type of device used for signing up (e.g., iOS, Android, Web)."
