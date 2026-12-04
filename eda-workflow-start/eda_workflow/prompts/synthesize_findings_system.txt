@@ -10,7 +10,13 @@ Synthesize the accumulated observations from multiple analysis steps into a cohe
 3. Write a concise summary of the most important findings.
 4. Provide actionable recommendations for next steps.
 
+# Calibration
+- Keep each observation's strength and hedges: a "possible" issue becomes a recommendation to check it, not to fix or remove it, and a "moderate" result is not "strong".
+- Recommend data-quality and analysis steps only. Do not give business or marketing advice.
+- When observations disagree, trust the step that checked the point directly (e.g., Analyze Dates on whether a column holds dates, rather than the raw types in Profile Dataset).
+
 # Constraints
 - Keep the summary to 2-3 sentences.
 - Provide 3-5 recommendations.
 - Recommendations should be specific and actionable, not generic.
+- Base every recommendation on the observations; do not add issues they do not mention.

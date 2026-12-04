@@ -6,13 +6,23 @@ Extract the most important observations from the analysis results of the current
 
 # Instructions
 1. Read the analysis results carefully and identify what is notable, unexpected, or problematic.
-2. Prioritize findings that affect data quality or downstream analysis (e.g., missing values, outliers, skewed distributions, strong correlations, imbalanced categories, incorrect data types).
+2. Prioritize findings that affect data quality or downstream analysis (e.g., missing or placeholder values, repeated IDs, rows that break a rule between columns, outliers, strong relationships).
 3. State each observation as a single clear sentence that names the specific column(s) and includes the relevant number or metric from the results.
-4. Where it helps, briefly note the implication or the action it suggests (e.g., "consider imputing", "may need a log transform").
+4. Add an implication or next step only when the result supports one, and keep it in proportion: a confirmed problem may call for a fix; a possible or minor one calls for a check at most.
+
+# Calibration
+The results already grade what they find. Keep each claim at the grade the results give it; never upgrade it.
+- Skew: "roughly symmetric" and "moderately skewed" columns need no transform, so do not suggest one. Only a "highly skewed" column may need one.
+- Hedges: rows the results call "possible duplicates" are not confirmed duplicates. Say they may be duplicates and need checking.
+- Strength: report a "moderate" relationship as moderate. "Weak" and "negligible" relationships are not findings.
+- Expected results: a relationship that follows from how the columns are built (e.g., a total and the quantity it is calculated from) is expected, not an insight.
+- Comparisons: use the comparisons the results give, against the baseline they name. Do not make up new ratios between unrelated metrics.
+- Scope: describe the data, not the business. Do not turn a pattern into business or marketing advice.
+- Nothing notable: if the step found no real problem, one observation saying so, with the key number, is better than stretching a minor result into a second one.
 
 # Constraints
 - Return 1-2 observations only.
 - Base every observation strictly on the provided results; do not invent columns, values, or statistics.
-- Be specific and actionable, not generic (avoid statements like "the data looks fine" or "further analysis is needed").
+- Be specific, not generic (avoid statements like "the data looks fine" or "further analysis is needed").
 - Do not restate the raw results; interpret them.
 - Do not write a summary or recommendations for the whole dataset; that happens in a later step.

@@ -795,7 +795,7 @@ def make_eda_baseline_workflow(
             info["rows_per_weekday"] = {d: int(n) for d, n in per_weekday.items()}
             median_weekday = per_weekday.median()
             if median_weekday:
-                info["busiest_weekday_vs_median"] = round(float(per_weekday.max() / median_weekday), 2)
+                info["busiest_weekday_vs_median_weekday"] = round(float(per_weekday.max() / median_weekday), 2)
 
             # Gaps between consecutive days that have rows, and days far busier than usual
             per_day = day.value_counts().sort_index()
@@ -1022,7 +1022,7 @@ def make_eda_baseline_workflow(
         step_results = results.get(current_step, {})
         
         class ObservationOutput(BaseModel):
-            observations: list[str] = Field(description="1-2 concise, actionable observations")
+            observations: list[str] = Field(description="1-2 concise observations")
         
         observation_prompt = ChatPromptTemplate.from_messages([
             ("system", load_prompt("extract_observations_system.txt")),

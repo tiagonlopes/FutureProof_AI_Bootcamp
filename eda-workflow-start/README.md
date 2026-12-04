@@ -32,6 +32,19 @@ synthesize_findings
 | `compute_aggregates` | Mean and median of up to 8 number columns, overall and for the top 12 groups of up to 3 grouping columns (smaller groups go into "Other") |
 | `analyze_relationships` | Number vs number: Pearson and Spearman. Category vs number: eta squared. Category vs category: Cramér's V. Each is labelled strong (≥0.7), moderate (≥0.4), weak (≥0.2) or negligible |
 
+### Why These Steps
+
+The steps are fixed rather than chosen by the LLM, so every dataset gets the same checks and two runs can be compared. They run in the order an analyst would work by hand: first check whether the data can be trusted, then describe what it says.
+
+- **`profile_dataset`** comes first because every later result is read against the dataset's size, types and typical values.
+- **`analyze_missingness`** comes next because every later statistic is computed only on the values that are present. A column that is mostly blank can't support conclusions.
+- **`analyze_duplicates`**: repeated records inflate counts and averages without looking wrong, so they need to be found before anything is aggregated.
+- **`analyze_validity`** catches values that are present but wrong (`unknown`, `-999`, `Coffee` vs `coffee `). The missingness step counts these as filled in, so without this step they would pass as real categories and numbers.
+- **`analyze_outliers`**: a few extreme values or a skewed shape can pull a mean a long way. This step shows whether to trust the mean or the median later on.
+- **`analyze_dates`**: gaps, spike days and uneven coverage over time distort any trend or per-period comparison. A row count alone doesn't reveal them.
+- **`compute_aggregates`** answers the first question most people ask ("how does X differ by group?"). It reports mean and median side by side, so any skew stays visible.
+- **`analyze_relationships`** comes last because correlations are easy to over-read until quality issues are known. Each pair of column types gets its own measure, so every pair is graded on the same 0–1 strength scale. Spearman sits next to Pearson to catch relationships that are consistent but not straight-line, and to resist outliers.
+
 ### Column Roles
 
 Every step except `profile_dataset` and `analyze_missingness` classifies columns with `prepare_columns()`. It uses only the column values, never the names:
@@ -157,8 +170,8 @@ This script:
 ### Prompts
 
 The LLM prompts live in `eda_workflow/prompts/`:
-- `extract_observations_*.txt`: asks for 1–2 specific, actionable observations per step. Each must name the column and cite the metric, and must use only values from that step's results.
-- `synthesize_findings_*.txt`: turns all observations into a 2–3 sentence summary and 3–5 recommendations.
+- `extract_observations_*.txt`: asks for 1–2 specific observations per step. Each must name the column, cite the metric, and use only values from that step's results. A Calibration section holds each claim to the grade the results give it. "Moderately skewed" doesn't call for a transform, "possible duplicates" aren't confirmed, a "moderate" relationship stays moderate, and patterns aren't turned into business advice.
+- `synthesize_findings_*.txt`: turns all observations into a 2–3 sentence summary and 3–5 recommendations. A possible issue becomes a recommendation to check it, not to fix it. When two steps disagree, the step that checked the point directly wins.
 
 Edit these files to change the LLM's tone or focus without touching the code.
 
@@ -166,7 +179,7 @@ Edit these files to change the LLM's tone or focus without touching the code.
 
 - **`log` / `log_path` do nothing yet.** Setting `log=True` creates the log directory (by default `logs/`), but no results are written to it.
 - **`profile_dataset` uses raw pandas dtypes.** Date columns stored as text show up there as categorical. The later steps use `prepare_columns()`, which identifies them correctly.
-- **The LLM can over-interpret results.** For example, it may treat the duplicates step's "possible duplicates" as real or suggest transforms for mild skew. Check its recommendations against the raw `results` before acting on them.
+- **Each observation sees only its own step's results.** For example, the relationships step doesn't know that the validity step found `Total Spent = Quantity × Price Per Unit`. It can therefore report the correlation between those columns as a finding, even though the formula already explains it.
 
 ## Project Structure
 
