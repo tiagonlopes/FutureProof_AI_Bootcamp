@@ -14,3 +14,21 @@ def test_question_is_trimmed():
 @pytest.mark.parametrize("message", ["", "   ", None])
 def test_empty_message_is_refused(message):
     assert interpret(message).refusal_reason == EMPTY_MESSAGE
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "<@U123ABC> How many users?",
+        "<@U123ABC|analyst> How many users?",
+        "How many <@U123ABC> users?",
+    ],
+)
+def test_slack_mentions_are_removed(message):
+    question = interpret(message).question
+    assert "<@" not in question
+    assert question.replace("  ", " ") in ("How many users?",)
+
+
+def test_a_bare_mention_is_refused():
+    assert interpret("<@U123ABC>").refusal_reason == EMPTY_MESSAGE

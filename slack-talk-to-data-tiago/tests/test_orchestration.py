@@ -1,6 +1,8 @@
 """Tests for the LangGraph question graph. The Engine is faked: no OpenAI or DB."""
 
 import json
+import threading
+import time
 
 import pytest
 from langgraph.checkpoint.memory import InMemorySaver
@@ -124,3 +126,55 @@ def test_graph_works_without_a_checkpointer(engine):
     state = graph.invoke({"message": "How many users?"})
 
     assert state["reply_text"] == "ok"
+
+
+class CrashingGraph:
+    def invoke(self, *args, **kwargs):
+        raise RuntimeError("boom")
+
+
+def test_crash_in_the_graph_still_returns_the_validated_reply():
+    state = run_question(CrashingGraph(), "How many users?", thread_id="t1")
+
+    assert state == {"reply_text": CANNOT_ANSWER, "reply_chart_path": None}
+
+
+class SlowGraph:
+    """Records how many invocations overlap."""
+
+    def __init__(self):
+        self.running = 0
+        self.max_running = 0
+        self.guard = threading.Lock()
+
+    def invoke(self, *args, **kwargs):
+        with self.guard:
+            self.running += 1
+            self.max_running = max(self.max_running, self.running)
+        time.sleep(0.05)
+        with self.guard:
+            self.running -= 1
+        return {"reply_text": "ok", "reply_chart_path": None}
+
+
+def _run_together(graph, thread_ids):
+    workers = [
+        threading.Thread(target=run_question, args=(graph, "q", tid))
+        for tid in thread_ids
+    ]
+    for worker in workers:
+        worker.start()
+    for worker in workers:
+        worker.join()
+
+
+def test_two_messages_in_one_thread_run_one_after_the_other():
+    graph = SlowGraph()
+    _run_together(graph, ["same", "same"])
+    assert graph.max_running == 1
+
+
+def test_different_threads_can_run_at_the_same_time():
+    graph = SlowGraph()
+    _run_together(graph, ["a", "b"])
+    assert graph.max_running == 2

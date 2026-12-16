@@ -10,7 +10,10 @@ Code lives in `slack_talk_to_data/`, one package per subsystem in the diagram:
 - `interpreter/`: Input Taker and input GuardRails.
 - `engine/`: the PandasAI v3 Reasoner, and nothing else.
 - `output_validation/`: Output Verifier and output GuardRails.
-- `main.py`: start-up setup (load `.env`, configure PandasAI with LiteLLM and OpenAI, load the semantic layer, build the graph) and the Slack app in Socket Mode.
+- `slack_app.py`: the Slack layer, a Bolt app in Socket Mode (`create_app`, `handle_event`, `start`).
+- `main.py`: start-up. Setup (load `.env`, configure PandasAI with LiteLLM and OpenAI, load the semantic layer, build the graph), then start the Slack app.
+
+The Slack app's settings (Socket Mode, events, scopes) are in `docs/slack_app_manifest.yaml`.
 
 The semantic layer is in `datasets/`, and tests are in `tests/`.
 
@@ -39,6 +42,15 @@ The semantic layer is in `datasets/`, and tests are in `tests/`.
 - Every reply, refusals included, goes through `output_validation` before it is posted. A refused question skips the Engine node but still reaches the Output Validation node.
 - Setup runs once at start-up from `main.py`: it builds and compiles the graph. Keep it out of `engine/` and `orchestration/`.
 
+### Slack
+- The bot answers @mentions in channels (`app_mention`) and direct messages (`message.im`), and always replies in the message's thread. Other messages, edits (`subtype`) and bot messages are ignored. Reaction events are received and ignored on purpose.
+- The Slack layer passes the raw message text to `run_question`, with `thread_id` = `"<channel>:<thread_ts>"`. Cleaning the text (removing `<@U…>` mentions) is the Input Taker's job.
+- It posts only what Output Validation produced, plus two fixed status lines (`WORKING` while the graph runs, `CHART_NOT_POSTED` if Slack refuses a chart upload). Never post errors or technical details.
+- Delete each chart PNG once it has been uploaded: charts are data.
+- Logs carry event type, channel and timing, never question text or answers.
+- `run_question` never raises: on an unexpected failure it returns Output Validation's "can't answer" reply. Messages in the same thread run one at a time.
+- Only `SLACK_BOT_TOKEN` and `SLACK_APP_TOKEN` are needed (Socket Mode). They are checked when Slack starts, so `setup()` works without them.
+
 ### LangGraph
 - LangGraph is the only orchestration framework: `langgraph >=1.3,<2.0` in `pyproject.toml`. Use its graph API (`StateGraph`, `START`, `END`, `add_conditional_edges`, checkpointers, `interrupt`). Do not add LangChain chains, agents or LLM wrappers (`langchain`, `langchain-openai`): PandasAI talks to the LLM through LiteLLM.
 - Nodes are thin: read the state, call one subsystem, return the fields they change. Subsystem logic stays in `interpreter/`, `engine/` and `output_validation/`, which never import LangGraph and can be tested on their own.
@@ -55,12 +67,13 @@ The semantic layer is in `datasets/`, and tests are in `tests/`.
 
 ### General
 - Use paths relative to the project root, never absolute paths.
-- Tests never call the real Slack, database or OpenAI. Mock them. Graph tests fake the Engine node's `ask`.
+- Tests never call the real Slack, database or OpenAI. Mock them. Graph tests fake the Engine node's `ask`. Slack tests use a fake `WebClient` and block real Slack API calls.
 
 ## Ask first
 - Before installing a new dependency, or changing the PandasAI or LangGraph version.
 - Before adding, moving or merging a subsystem or component, including a new graph node or route. The code, `PROJECT_CONTEXT.md` and `docs/architecture.*` must stay in step.
 - Before switching to a durable checkpointer or turning on LangSmith tracing.
+- Before adding a Slack scope or event, or changing `docs/slack_app_manifest.yaml`. The manifest must match the app's settings in Slack.
 - Before changing semantic layer definitions or guardrail rules.
 - Before deleting or overwriting any file in `datasets/`.
 - Never write credentials into code. Read them from environment variables: `SLACK_BOT_TOKEN`, `SLACK_SIGNING_SECRET`, `SLACK_APP_TOKEN`, `OPENAI_API_KEY`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASS`. Never commit `.env`. `.env.example` lists the names only.

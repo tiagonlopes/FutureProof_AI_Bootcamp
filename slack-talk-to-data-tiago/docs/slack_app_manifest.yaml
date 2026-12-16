@@ -1,0 +1,39 @@
+# Slack app settings for the Talk to Your Data agent (Slack app: analyst-agent-tiago).
+# These are the settings already applied to the app. No tokens or secrets here.
+# "used by the code" = the bot needs it; "extra" = not used yet, harmless to keep.
+# To re-apply or recreate the app: api.slack.com/apps -> the app -> App Manifest
+# -> YAML tab -> paste this file -> Save Changes -> reinstall the app.
+display_information:
+  name: analyst-agent-tiago
+  description: Analyst Agent by Tiago
+  background_color: "#262c40"      # quoted: a bare # starts a YAML comment
+features:
+  app_home:
+    home_tab_enabled: false
+    messages_tab_enabled: true             # used by the code: lets people DM the bot
+    messages_tab_read_only_enabled: false  # people can type in the DM, not only read
+  bot_user:
+    display_name: Analyst Agent by Tiago   # the name people @mention
+    always_online: true
+oauth_config:
+  scopes:
+    bot:
+      - app_mentions:read  # used by the code: see messages that @mention the bot
+      - chat:write         # used by the code: post, update and delete its own replies
+      - im:history         # used by the code: see direct messages sent to the bot
+      - im:read            # extra: see basic info about its DMs
+      - im:write           # extra: start a DM with someone
+      - files:write        # used by the code: upload charts
+      - reactions:read     # extra: see emoji reactions (possible 👍/👎 feedback later)
+settings:
+  event_subscriptions:
+    bot_events:
+      - app_mention        # used by the code: someone @mentioned the bot in a channel
+      - message.im         # used by the code: someone sent the bot a DM
+      - reaction_added     # extra: received but quietly ignored by slack_app.py
+      - reaction_removed   # extra: received but quietly ignored by slack_app.py
+  interactivity:
+    is_enabled: true       # extra: buttons and menus; not used yet
+  org_deploy_enabled: false
+  socket_mode_enabled: true      # used by the code: runs from your laptop, no public URL
+  token_rotation_enabled: false  # the tokens in .env don't expire

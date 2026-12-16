@@ -2,6 +2,10 @@
 
 from pathlib import Path
 
+import logging
+import threading
+
+import matplotlib
 import pytest
 
 from slack_talk_to_data import main
@@ -135,3 +139,89 @@ def test_setup_stops_before_configuring_when_env_is_missing(monkeypatch):
 
     with pytest.raises(main.SetupError):
         main.setup()
+
+
+def test_setup_alone_does_not_need_slack_tokens(fake_env, monkeypatch):
+    monkeypatch.setattr(main, "load_dotenv", lambda: None)
+    monkeypatch.setattr(main.pai.config, "set", lambda _: None)
+    for name in main.SLACK_ENV_VARS:
+        monkeypatch.delenv(name, raising=False)
+
+    main.setup()
+
+
+def test_main_names_missing_slack_tokens_before_connecting(monkeypatch):
+    monkeypatch.setattr(main, "setup", lambda: "graph")
+    monkeypatch.setattr(main.logging, "basicConfig", lambda **_: None)
+    for name in main.SLACK_ENV_VARS:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(main, "start", lambda *_: pytest.fail("connected anyway"))
+
+    with pytest.raises(main.SetupError) as exc:
+        main.main()
+
+    assert "SLACK_BOT_TOKEN" in str(exc.value)
+    assert "SLACK_APP_TOKEN" in str(exc.value)
+
+
+def test_main_starts_slack_with_the_graph_and_tokens(monkeypatch):
+    monkeypatch.setattr(main, "setup", lambda: "graph")
+    monkeypatch.setattr(main.logging, "basicConfig", lambda **_: None)
+    monkeypatch.setenv("SLACK_BOT_TOKEN", "xoxb-test")
+    monkeypatch.setenv("SLACK_APP_TOKEN", "xapp-test")
+    monkeypatch.setattr(main, "create_app", lambda graph, token: ("app", graph, token))
+    started = []
+    monkeypatch.setattr(main, "start", lambda app, token: started.append((app, token)))
+
+    main.main()
+
+    assert started == [(("app", "graph", "xoxb-test"), "xapp-test")]
+
+
+def test_setup_draws_charts_without_a_window(fake_env, monkeypatch):
+    monkeypatch.setattr(main, "load_dotenv", lambda: None)
+    monkeypatch.setattr(main.pai.config, "set", lambda _: None)
+
+    main.setup()
+
+    assert matplotlib.get_backend().lower() == "agg"
+
+
+def test_after_setup_a_chart_can_be_drawn_off_the_main_thread(
+    fake_env, monkeypatch, tmp_path
+):
+    """Slack questions run on worker threads; this crashed on macOS before."""
+    monkeypatch.setattr(main, "load_dotenv", lambda: None)
+    monkeypatch.setattr(main.pai.config, "set", lambda _: None)
+    main.setup()
+    import matplotlib.pyplot as plt
+
+    chart = tmp_path / "chart.png"
+
+    def draw():
+        plt.figure()
+        plt.plot([1, 2, 3])
+        plt.savefig(chart)
+        plt.close()
+
+    worker = threading.Thread(target=draw)
+    worker.start()
+    worker.join()
+
+    assert chart.stat().st_size > 0
+
+
+def test_main_keeps_pandasai_prompts_out_of_the_logs(monkeypatch):
+    monkeypatch.setattr(main, "setup", lambda: "graph")
+    monkeypatch.setattr(main.logging, "basicConfig", lambda **_: None)
+    monkeypatch.setenv("SLACK_BOT_TOKEN", "xoxb-test")
+    monkeypatch.setenv("SLACK_APP_TOKEN", "xapp-test")
+    monkeypatch.setattr(main, "create_app", lambda graph, token: "app")
+    monkeypatch.setattr(main, "start", lambda app, token: None)
+    pandasai_logger = logging.getLogger("pandasai")
+    monkeypatch.setattr(pandasai_logger, "level", logging.NOTSET)
+
+    main.main()
+
+    assert pandasai_logger.getEffectiveLevel() >= logging.WARNING
+    assert not pandasai_logger.isEnabledFor(logging.INFO)

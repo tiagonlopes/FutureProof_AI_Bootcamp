@@ -9,6 +9,9 @@ run_question.
 
 from __future__ import annotations
 
+import logging
+import threading
+from collections import defaultdict
 from typing import Any, Sequence
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
@@ -25,6 +28,19 @@ from slack_talk_to_data.orchestration.nodes import (
     validate_output_node,
 )
 from slack_talk_to_data.orchestration.state import QuestionState
+from slack_talk_to_data.output_validation import validate
+
+logger = logging.getLogger(__name__)
+
+# One lock per thread: two quick messages in the same Slack thread run one
+# after the other instead of racing on the thread's checkpointed state.
+_thread_locks: defaultdict[str, threading.Lock] = defaultdict(threading.Lock)
+_thread_locks_guard = threading.Lock()
+
+
+def _lock_for(thread_id: str) -> threading.Lock:
+    with _thread_locks_guard:
+        return _thread_locks[thread_id]
 
 
 def build_graph(
@@ -52,7 +68,17 @@ def run_question(
 
     thread_id keys the checkpointer: use the Slack thread, so follow-ups in a
     thread share history and different threads never mix.
+
+    Never raises: if the graph fails unexpectedly, the reply is Output
+    Validation's "can't answer" message, so every reply still comes from there.
     """
-    return graph.invoke(
-        {"message": message}, config={"configurable": {"thread_id": thread_id}}
-    )
+    with _lock_for(thread_id):
+        try:
+            return graph.invoke(
+                {"message": message},
+                config={"configurable": {"thread_id": thread_id}},
+            )
+        except Exception:
+            logger.exception("Question graph failed")
+            reply = validate(None)
+            return {"reply_text": reply.text, "reply_chart_path": reply.chart_path}

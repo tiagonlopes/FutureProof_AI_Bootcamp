@@ -2,7 +2,7 @@
 
 A Slack agent that answers natural-language questions about the company database. It is built on LangGraph and uses PandasAI v3 to reason over the data. Ask a question in Slack and get back a text answer, or a chart when you ask for one. Every answer comes from the database; the agent never invents data, and says so when the data can't answer.
 
-> **Status:** early stage. Setup, the LangGraph question graph and the PandasAI Engine work and are tested against the real database. The Interpreter and Output Validation are pass-throughs for now, and the Slack app is not connected yet.
+> **Status:** early stage. The Slack layer (@mentions and DMs, replies in the thread) is built, tested with a fake Slack, and connects to the workspace over Socket Mode. The LangGraph question graph and the PandasAI Engine are tested against the real database. The Interpreter and Output Validation are pass-throughs for now: guardrails and answer checks come next.
 
 ## Architecture
 
@@ -20,9 +20,10 @@ slack_talk_to_data/
   interpreter/          Input Taker, input GuardRails
   engine/               PandasAI v3 Reasoner
   output_validation/    Output Verifier, output GuardRails
-  main.py               Start-up setup and the Slack app
+  slack_app.py          Slack layer (Bolt, Socket Mode)
+  main.py               Start-up: Setup, then the Slack app
 datasets/public/<table>/schema.yaml   Semantic layer (users, sessions, subscriptions, trials, payments)
-docs/                   Architecture diagram
+docs/                   Architecture diagram, Slack app manifest
 tests/
 ```
 
@@ -41,13 +42,29 @@ poetry install
 cp .env.example .env   # then fill in every value
 ```
 
+## Slack app setup
+
+The Slack app's settings are recorded in [docs/slack_app_manifest.yaml](docs/slack_app_manifest.yaml), with a comment on each line. The code needs:
+- **Socket Mode** on (the bot runs from your machine, no public URL);
+- **events** `app_mention` and `message.im`;
+- **bot scopes** `app_mentions:read`, `im:history`, `chat:write`, `files:write`;
+- the **Messages tab** on, so people can DM the bot.
+
+Two tokens go in `.env`:
+- `SLACK_BOT_TOKEN` (`xoxb-…`): **Settings → Install App → Bot User OAuth Token**.
+- `SLACK_APP_TOKEN` (`xapp-…`): **Settings → Basic Information → App-Level Tokens**, a token with the `connections:write` scope.
+
+Then invite the bot to a channel: `/invite @Analyst Agent by Tiago`.
+
+To re-apply the settings or recreate the app: api.slack.com/apps → the app → **App Manifest** → **YAML** tab → paste the manifest → **Save Changes** → reinstall the app (**Settings → Install App → Reinstall to Workspace**).
+
 ## Run
 
 ```bash
 poetry run python -m slack_talk_to_data.main
 ```
 
-For now this runs Setup, builds the graph and prints its nodes. It starts the Slack agent once the Slack app is added.
+This runs Setup, connects to Slack over Socket Mode and answers until you stop it with Ctrl+C. In Slack, @mention the bot in a channel or send it a DM; it replies in the thread, first with "Looking into the data…" and then with the answer or a chart.
 
 ## Develop
 

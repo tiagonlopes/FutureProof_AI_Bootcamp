@@ -1,4 +1,4 @@
-"""Start-up Setup and, from step 2 on, the Slack app in Socket Mode.
+"""Start-up: Setup, then the Slack app in Socket Mode (`slack_app.py`).
 
 Setup runs once at start-up: it loads `.env`, configures PandasAI v3 with
 LiteLLM and OpenAI, loads the semantic layer from `datasets/` and builds the
@@ -8,11 +8,13 @@ goes through, so it lives here and not in `engine/` or `orchestration/`.
 
 from __future__ import annotations
 
+import logging
 import os
 import re
 from pathlib import Path
 from typing import Any
 
+import matplotlib
 import pandasai as pai
 import yaml
 from dotenv import load_dotenv
@@ -24,6 +26,7 @@ from pandasai.dataframe.base import DataFrame
 from pandasai_litellm.litellm import LiteLLM
 
 from slack_talk_to_data.orchestration import build_graph
+from slack_talk_to_data.slack_app import create_app, start
 
 LLM_MODEL = "gpt-4.1-mini"
 
@@ -45,6 +48,10 @@ REQUIRED_ENV_VARS = (
     "DB_USER",
     "DB_PASS",
 )
+
+# Needed only to connect to Slack, so setup() alone works without them.
+# SLACK_SIGNING_SECRET is not used in Socket Mode.
+SLACK_ENV_VARS = ("SLACK_BOT_TOKEN", "SLACK_APP_TOKEN")
 
 _PLACEHOLDER = re.compile(r"\$\{([A-Z0-9_]+)\}")
 
@@ -109,6 +116,10 @@ def setup() -> CompiledStateGraph:
     """Run once at start-up. Returns the compiled question graph."""
     load_dotenv()
     check_env()
+    # Draw charts straight to image files. The default macOS backend opens a
+    # window, and macOS kills the process if that happens off the main thread,
+    # which is where Slack questions run.
+    matplotlib.use("Agg", force=True)
     pai.config.set(
         {
             "llm": LiteLLM(model=LLM_MODEL),
@@ -124,7 +135,19 @@ def setup() -> CompiledStateGraph:
     return build_graph(load_datasets(), checkpointer=InMemorySaver())
 
 
-if __name__ == "__main__":
-    # The Slack app arrives in step 2. Until then this only checks start-up.
+def main() -> None:
+    """Run Setup, then answer Slack questions until stopped (Ctrl+C)."""
+    logging.basicConfig(
+        level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
+    )
+    # PandasAI logs each question, its full prompt and sample rows at INFO.
+    # Logs must never carry questions, answers or data.
+    logging.getLogger("pandasai").setLevel(logging.WARNING)
     graph = setup()
-    print("Setup OK. Graph nodes:", " -> ".join(graph.get_graph().nodes))
+    check_env(SLACK_ENV_VARS)
+    app = create_app(graph, os.environ["SLACK_BOT_TOKEN"])
+    start(app, os.environ["SLACK_APP_TOKEN"])
+
+
+if __name__ == "__main__":
+    main()
