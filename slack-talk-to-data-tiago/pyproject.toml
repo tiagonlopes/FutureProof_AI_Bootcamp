@@ -1,0 +1,21 @@
+[project]
+name = "slack-talk-to-data"
+version = "0.1.0"
+description = "Slack agent that answers questions about the company database with PandasAI v3"
+readme = "README.md"
+requires-python = ">=3.11,<3.12"
+dependencies = [
+    # PandasAI v3 only: never v2, never 4.x without a deliberate decision.
+    "pandasai (>=3.0.0,<4.0.0)",
+    "pandasai-litellm (>=0.0.1,<0.1.0)",
+    "pandasai-sql[postgres] (>=0.1.7,<0.2.0)",
+    "python-dotenv (>=1.0.0,<2.0.0)",
+    "pyyaml (>=6.0.0,<7.0.0)",
+]
+
+[tool.poetry]
+package-mode = false
+
+[tool.poetry.group.dev.dependencies]
+pytest = "^8.0"
+ruff = "^0.6.5"

@@ -12,7 +12,7 @@ Code lives in `slack_talk_to_data/`, one package per subsystem in the diagram:
 The semantic layer is in `datasets/`, and tests are in `tests/`.
 
 ## Commands
-- Install dependencies: `poetry install`
+- Install dependencies: `poetry install`. Use Python 3.11: PandasAI's v3 extensions need Python below 3.12.
 - Run Python with `poetry run python`, never the system Python.
 - Start the agent: `poetry run python -m slack_talk_to_data.main`
 - Run tests: `poetry run pytest -q`
@@ -32,11 +32,12 @@ The semantic layer is in `datasets/`, and tests are in `tests/`.
 - Keep the question flow Slack → `interpreter` → `engine` → `output_validation` → Slack. A subsystem only hands off to the next one: the Slack layer never calls PandasAI directly, and `engine` never posts to Slack.
 - Every reply, refusals included, goes through `output_validation` before it is posted.
 - Setup runs once at start-up from `main.py`. Keep it out of `engine/`.
+- PandasAI v3 is the only PandasAI version in this project: `pandasai >=3.0,<4.0` in `pyproject.toml`, plus its v3 extensions `pandasai-litellm` and `pandasai-sql`. Use the v3 API (`pai.config.set`, `pai.load` or `DatasetLoader`, `df.chat` or `pai.chat`). Never use the deprecated `SmartDataframe` or `SmartDatalake`, or code copied from PandasAI v2 docs and examples.
 - Use paths relative to the project root, never absolute paths.
 - Tests never call the real Slack, database or OpenAI. Mock them.
 
 ## Ask first
-- Before installing a new dependency.
+- Before installing a new dependency or changing the PandasAI version.
 - Before adding, moving or merging a subsystem or component. The code, `PROJECT_CONTEXT.md` and `docs/architecture.*` must stay in step.
 - Before changing semantic layer definitions or guardrail rules.
 - Before deleting or overwriting any file in `datasets/`.
