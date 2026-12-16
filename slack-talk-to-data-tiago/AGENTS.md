@@ -10,7 +10,7 @@ Code lives in `slack_talk_to_data/`, one package per subsystem in the diagram:
 - `interpreter/`: Input Taker (`input_taker.py`) and input GuardRails: fixed rules (`guardrails.py`), the LLM check (`classifier.py`) and the semantic summary and join rule it uses (`semantic.py`).
 - `engine/`: the PandasAI v3 Reasoner, and nothing else.
 - `output_validation/`: Output Verifier (`verifier.py`), output GuardRails (`guardrails.py`), Slack formatting (`formatting.py`) and `validate` (`reply.py`), which runs them in that order.
-- `slack_app.py`: the Slack layer, a Bolt app in Socket Mode (`create_app`, `handle_event`, `start`).
+- `slack_app/`: the Slack layer, a Bolt app in Socket Mode (`app.py`: `create_app`, `handle_event`, `start`).
 - `main.py`: start-up. Setup (load `.env`, configure PandasAI with LiteLLM and OpenAI, load the semantic layer, build the graph), then start the Slack app.
 
 The Slack app's settings (Socket Mode, events, scopes) are in `docs/slack_app_manifest.yaml`.

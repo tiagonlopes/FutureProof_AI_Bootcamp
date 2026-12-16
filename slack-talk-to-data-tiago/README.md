@@ -20,7 +20,7 @@ slack_talk_to_data/
   interpreter/          Input Taker, input GuardRails
   engine/               PandasAI v3 Reasoner
   output_validation/    Output Verifier, output GuardRails, Slack formatting
-  slack_app.py          Slack layer (Bolt, Socket Mode)
+  slack_app/            Slack layer (Bolt app in Socket Mode)
   main.py               Start-up: Setup, then the Slack app
 datasets/public/<table>/schema.yaml   Semantic layer (users, sessions, subscriptions, trials, payments)
 docs/                   Architecture diagram, Slack app manifest

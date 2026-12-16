@@ -1,4 +1,4 @@
-"""Start-up: Setup, then the Slack app in Socket Mode (`slack_app.py`).
+"""Start-up: Setup, then the Slack app in Socket Mode (`slack_app/`).
 
 Setup runs once at start-up: it loads `.env`, configures PandasAI v3 with
 LiteLLM and OpenAI, loads the semantic layer from `datasets/` and builds the

@@ -30,8 +30,8 @@ settings:
     bot_events:
       - app_mention        # used by the code: someone @mentioned the bot in a channel
       - message.im         # used by the code: someone sent the bot a DM
-      - reaction_added     # extra: received but quietly ignored by slack_app.py
-      - reaction_removed   # extra: received but quietly ignored by slack_app.py
+      - reaction_added     # extra: received but quietly ignored by slack_app/app.py
+      - reaction_removed   # extra: received but quietly ignored by slack_app/app.py
   interactivity:
     is_enabled: true       # extra: buttons and menus; not used yet
   org_deploy_enabled: false

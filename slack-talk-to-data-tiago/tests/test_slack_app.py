@@ -12,7 +12,7 @@ from slack_sdk.web.base_client import BaseClient
 from slack_sdk.errors import SlackApiError
 from slack_sdk.web import SlackResponse
 
-from slack_talk_to_data import slack_app
+from slack_talk_to_data.slack_app import app as slack_app
 
 
 def _response(client, data):
