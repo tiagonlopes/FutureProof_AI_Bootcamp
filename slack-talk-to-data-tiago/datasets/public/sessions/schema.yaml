@@ -3,21 +3,24 @@
 # Connection values are ${VAR} placeholders filled from .env at start-up.
 name: sessions
 description: >-
-  One row per user session. This is the engagement table: active users, session counts, time spent and
-  activity mix. A user is active in a period if they have at least one session with session_date in that
-  period.
+  One row per user session. This is the engagement table: how much users log in (session counts, time
+  spent and activity mix). It does not measure how many users are active. Any question that writes out
+  the words 'active users', including 'daily active users', 'weekly active users' and 'monthly active users',
+  needs subscriptions, not this table, even when shown as a trend or chart. This table answers only the
+  literal acronyms DAU, WAU and MAU, and questions about sessions, logins or time spent.
 
 
   Measures (period_start, period_end and analysis_date are the dates the question asks about): total_sessions
   = COUNT(session_id) FILTER (WHERE session_date >= period_start AND session_date < period_end): Sessions
-  in the period. active_users = COUNT(DISTINCT user_id) FILTER (WHERE session_date >= period_start AND
-  session_date < period_end): Distinct users with at least one session in the period. A one-day period
-  gives DAU, a week WAU, a month MAU. total_minutes = SUM(duration_minutes) FILTER (WHERE session_date
-  >= period_start AND session_date < period_end): Total minutes spent across all sessions in the period.
-  avg_session_minutes = AVG(duration_minutes) FILTER (WHERE session_date >= period_start AND session_date
-  < period_end): Average session length in minutes for the period. minutes_per_active_user = total_minutes
-  / NULLIF(active_users, 0): Average minutes per active user in the period. sessions_per_active_user =
-  total_sessions::numeric / NULLIF(active_users, 0): Average sessions per active user in the period.
+  in the period. users_with_sessions = COUNT(DISTINCT user_id) FILTER (WHERE session_date >= period_start
+  AND session_date < period_end): Distinct users with at least one session in the period. DAU, WAU and
+  MAU are this measure over a one-day, one-week and one-month period. total_minutes = SUM(duration_minutes)
+  FILTER (WHERE session_date >= period_start AND session_date < period_end): Total minutes spent across
+  all sessions in the period. avg_session_minutes = AVG(duration_minutes) FILTER (WHERE session_date >=
+  period_start AND session_date < period_end): Average session length in minutes for the period. minutes_per_user_with_sessions
+  = total_minutes / NULLIF(users_with_sessions, 0): Average minutes per user with sessions in the period.
+  sessions_per_user_with_sessions = total_sessions::numeric / NULLIF(users_with_sessions, 0): Average
+  sessions per user with sessions in the period.
 
 
   Derived dimensions: session_month = DATE_TRUNC('month', session_date)::date: Calendar month of the session.
@@ -41,8 +44,8 @@ columns:
   description: The user who had the session. Joins to users.user_id.
 - name: session_date
   type: datetime
-  description: Date and time when the session occurred. This is the field that places a session, and its
-    user's activity, in a period.
+  description: Date and time when the session occurred. This is the field that places a session in a
+    period.
 - name: duration_minutes
   type: integer
   description: Duration of the session in whole minutes. Sum it for total time spent; average it for typical

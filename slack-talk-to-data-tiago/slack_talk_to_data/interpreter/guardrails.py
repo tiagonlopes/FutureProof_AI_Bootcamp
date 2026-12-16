@@ -24,6 +24,9 @@ BULK_EXPORT = "bulk_export"
 # error: Output Validation answers with the SQL query and the data contact.
 FULL_DATA_REQUEST = "full_data_request"
 OFF_TOPIC = "off_topic"
+# Asks only about a period that starts after today (ANALYSIS_DATE, or the real
+# date): the data holds nothing there yet.
+FUTURE_PERIOD = "future_period"
 CHECK_FAILED = "check_failed"
 
 MAX_QUESTION_LENGTH = 2000
@@ -48,10 +51,25 @@ REFUSALS: dict[str, str] = {
         "I can only answer questions the company data can answer: users, "
         "sessions, subscriptions, trials and payments."
     ),
+    # Fallback only: the Input Taker names the date (future_period_reply).
+    FUTURE_PERIOD: (
+        "I can't answer about dates after today: the data only goes up to today."
+    ),
     CHECK_FAILED: (
         "I couldn't check your question right now. Please try again in a moment."
     ),
 }
+
+
+def future_period_reply(today: str | None) -> str:
+    """The future_period refusal, naming the date the data goes up to."""
+    if not today:
+        return REFUSALS[FUTURE_PERIOD]
+    return (
+        f"I can't answer about dates after {today}: the data only goes up to "
+        "that day."
+    )
+
 
 _FLAGS = re.IGNORECASE | re.VERBOSE
 

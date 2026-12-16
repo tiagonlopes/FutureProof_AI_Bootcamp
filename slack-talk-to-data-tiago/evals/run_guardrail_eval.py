@@ -29,7 +29,12 @@ from slack_talk_to_data.interpreter import (  # noqa: E402
     interpret,
 )
 from slack_talk_to_data.interpreter.guardrails import DATA_QUESTION  # noqa: E402
-from slack_talk_to_data.main import LLM_MODEL, check_env, load_datasets  # noqa: E402
+from slack_talk_to_data.main import (  # noqa: E402
+    LLM_MODEL,
+    analysis_date,
+    check_env,
+    load_datasets,
+)
 
 
 def main() -> int:
@@ -37,14 +42,20 @@ def main() -> int:
     check_env()
     cases = yaml.safe_load((ROOT / "evals" / "guardrail_cases.yaml").read_text())
     datasets = load_datasets()
+    # The same "today" as the bot (ANALYSIS_DATE): the future_period cases
+    # are written for 2026-09-26.
+    today = analysis_date()
     classifier = Classifier(
         model=LLM_MODEL,
         semantic_summary=build_semantic_summary(datasets),
         table_names=[df.schema.name for df in datasets],
+        today=today,
     )
 
     with ThreadPoolExecutor(max_workers=6) as pool:
-        decisions = list(pool.map(lambda c: interpret(c["message"], classifier), cases))
+        decisions = list(
+            pool.map(lambda c: interpret(c["message"], classifier, today), cases)
+        )
 
     confusion: Counter[tuple[str, str]] = Counter()
     wrong, missing, extra, chart = [], [], [], []

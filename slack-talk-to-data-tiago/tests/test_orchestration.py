@@ -13,6 +13,7 @@ from slack_talk_to_data.interpreter.guardrails import (
     BULK_EXPORT,
     CHECK_FAILED,
     DATA_QUESTION,
+    FUTURE_PERIOD,
     OFF_TOPIC,
     REFUSALS,
 )
@@ -83,13 +84,16 @@ def engine(monkeypatch):
     """Fake the Engine's ask() and record each call. Several results are
     returned one per call (for retries); the last one repeats."""
     calls = []
+    todays = []
 
     def install(*results):
-        def fake_ask(question, datasets, wants_chart=False):
+        def fake_ask(question, datasets, wants_chart=False, today=None):
             calls.append((question, [d.name for d in datasets], wants_chart))
+            todays.append(today)
             return results[min(len(calls), len(results)) - 1]
 
         monkeypatch.setattr(nodes, "ask", fake_ask)
+        install.todays = todays
         return calls
 
     return install
@@ -148,6 +152,18 @@ def test_wants_chart_reaches_the_engine(engine, png):
     assert calls[0][2] is True
     assert state["reply_chart_path"] == png
     assert state["reply_text"].endswith("_Source: payments_")
+
+
+def test_the_engine_gets_the_analysis_date(engine):
+    engine(EngineResult(kind="text", text="ok"))
+    dated = build_graph(
+        DATASETS, FakeClassify(), checkpointer=InMemorySaver(), today="2026-09-26"
+    )
+
+    run_question(dated, "How many active users?", thread_id="t1")
+
+    # The answer has no query, so it is retried: every Engine run gets the date.
+    assert engine.todays == ["2026-09-26", "2026-09-26"]
 
 
 def test_engine_falls_back_to_all_tables_if_none_selected(engine, graph):
@@ -391,3 +407,19 @@ def test_different_threads_can_run_at_the_same_time():
     graph = SlowGraph()
     _run_together(graph, ["a", "b"])
     assert graph.max_running == 2
+
+
+def test_future_period_skips_the_engine_and_names_the_date(engine):
+    calls = engine(EngineResult(kind="text", text="0"))
+    dated = build_graph(
+        DATASETS,
+        FakeClassify(Classification(FUTURE_PERIOD)),
+        checkpointer=InMemorySaver(),
+        today="2026-09-26",
+    )
+
+    state = run_question(dated, "What is the revenue for Dec 2026?", thread_id="t1")
+
+    assert calls == []
+    assert state["refusal_category"] == FUTURE_PERIOD
+    assert state["reply_text"].startswith("I can't answer about dates after 2026-09-26")

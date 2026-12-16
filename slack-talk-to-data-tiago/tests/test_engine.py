@@ -56,6 +56,23 @@ def test_passes_question_and_exactly_the_given_datasets(chat):
     assert calls == [("How many users?", tuple(DATASETS), None)]
 
 
+def test_analysis_date_is_put_in_front_of_the_question(chat):
+    calls = chat(StringResponse("ok", "code"))
+
+    ask("How many active users?", DATASETS, today="2026-09-26")
+    ask("Plot revenue", DATASETS, wants_chart=True, today="2026-09-26")
+
+    for question, _, _ in calls:
+        assert question.startswith("Today is 2026-09-26.")
+        assert "CURRENT_DATE" in question  # tells PandasAI not to use it
+    assert calls[0][0].endswith("Question: How many active users?")
+
+
+def test_without_an_analysis_date_the_question_is_unchanged():
+    assert reasoner.with_today("How many users?", None) == "How many users?"
+    assert reasoner.with_today("How many users?", "") == "How many users?"
+
+
 def test_chart_is_forced_only_when_asked_for(chat):
     calls = chat(ChartResponse("exports/charts/c.png", "code"))
 

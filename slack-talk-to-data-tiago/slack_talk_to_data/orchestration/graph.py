@@ -56,13 +56,15 @@ def build_graph(
     output_guard: OutputGuard | None = None,
     contact: str = DEFAULT_CONTACT,
     checkpointer: BaseCheckpointSaver | None = None,
+    today: str | None = None,
 ) -> CompiledStateGraph:
     """datasets: {table name: dataset}. classify: the Interpreter's LLM check.
     output_guard: the output GuardRails (holds secret values, so it stays in
-    a closure). contact: who to ask for full datasets."""
+    a closure). contact: who to ask for full datasets. today: the analysis
+    date (ANALYSIS_DATE) the Interpreter and Engine treat as today, or None."""
     graph = StateGraph(QuestionState)
-    graph.add_node(INTERPRET, make_interpret_node(classify))
-    graph.add_node(REASON, make_reason_node(datasets))
+    graph.add_node(INTERPRET, make_interpret_node(classify, today))
+    graph.add_node(REASON, make_reason_node(datasets, today))
     graph.add_node(
         VALIDATE_OUTPUT, make_validate_node(list(datasets), contact, output_guard)
     )

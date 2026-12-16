@@ -58,7 +58,7 @@ The system has three subsystems on the path every question takes, an orchestrato
 **Inputs**
 
 - **Slack message:** a natural-language question, which may ask for a chart.
-- **Database:** the company data. The current semantic layer covers users, sessions, subscriptions, trials and payments. Active-user metrics (DAU, WAU, MAU) are worked out from sessions.
+- **Database:** the company data. The current semantic layer covers users, sessions, subscriptions, trials and payments. Active users are worked out from subscriptions: every user, free plan included, with a subscription that has started and has no end date or one after today. The acronyms DAU, WAU and MAU are login counts from sessions. The optional `ANALYSIS_DATE` setting fixes the date the agent treats as today (2026-09-26 for the current data). A question only about dates after today is refused (`future_period`), so the bot never shows a zero for a period that hasn't happened yet.
 - **Semantic layer:** business meaning for tables, columns and measures. Examples: revenue comes only from payments, and churn is read from the subscription end date.
 - **Env file:** credentials and settings, read once at start-up.
 

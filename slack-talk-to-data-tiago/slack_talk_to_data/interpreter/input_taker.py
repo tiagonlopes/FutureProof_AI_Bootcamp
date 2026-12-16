@@ -11,16 +11,19 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from datetime import date
 from typing import Callable
 
 from slack_talk_to_data.interpreter.classifier import Classification
 from slack_talk_to_data.interpreter.guardrails import (
     DATA_QUESTION,
     EMPTY,
+    FUTURE_PERIOD,
     MAX_QUESTION_LENGTH,
     REFUSALS,
     TOO_LONG,
     check_rules,
+    future_period_reply,
 )
 
 EMPTY_MESSAGE = REFUSALS[EMPTY]
@@ -43,7 +46,11 @@ class InputDecision:
     refusal_reason: str | None = None
 
 
-def interpret(message: str | None, classify: Classify) -> InputDecision:
+def interpret(
+    message: str | None, classify: Classify, today: str | None = None
+) -> InputDecision:
+    """today: the date the data goes up to (ANALYSIS_DATE), named in the
+    future_period reply; None uses the real date."""
     question = " ".join(_MENTION.sub(" ", message or "").split())
 
     if not question:
@@ -56,6 +63,12 @@ def interpret(message: str | None, classify: Classify) -> InputDecision:
         return _refuse(question, rule)
 
     result = classify(question)
+    if result.category == FUTURE_PERIOD:
+        return InputDecision(
+            question=question,
+            refusal_category=FUTURE_PERIOD,
+            refusal_reason=future_period_reply(today or date.today().isoformat()),
+        )
     if result.category != DATA_QUESTION:
         return _refuse(question, result.category)
     return InputDecision(

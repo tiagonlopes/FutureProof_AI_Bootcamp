@@ -8,12 +8,14 @@ tables (Retry); on the second failure it gives the "can't answer" reply.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Any, Sequence
 
 from slack_talk_to_data.engine import EngineResult
 from slack_talk_to_data.interpreter.guardrails import BULK_EXPORT, FULL_DATA_REQUEST
 from slack_talk_to_data.output_validation.formatting import (
+    ACTIVE_USERS_NOTE,
     cap_length,
     escape,
     footer,
@@ -31,6 +33,10 @@ PERSONAL_BLOCKED = (
 DEFAULT_CONTACT = "the data team"
 
 _NO_GUARD = OutputGuard()
+
+# "active users" written out. The acronyms DAU, WAU and MAU are session
+# counts, so they never match.
+_ACTIVE_USERS = re.compile(r"\bactive\s+users?\b", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -93,7 +99,8 @@ def validate(
     if blocked:
         return Reply(text=CANNOT_ANSWER, failure="secret_in_answer")
 
-    source = footer(queried_tables(result, known_tables))
+    tables = queried_tables(result, known_tables)
+    source = _active_users_note(question, tables) + footer(tables)
     if result.kind == "chart":
         return Reply(text=CHART_CAPTION + source, chart_path=result.chart_path)
     if result.value_type == "dataframe":
@@ -109,6 +116,13 @@ def validate(
     if result.value_type == "number":
         return Reply(text=format_number_text(result.text) + source)
     return Reply(text=cap_length(escape(result.text) + source))
+
+
+def _active_users_note(question: str, tables: Sequence[str]) -> str:
+    """The free-plan note, for an "active users" answer read from subscriptions."""
+    if "subscriptions" in tables and _ACTIVE_USERS.search(question or ""):
+        return ACTIVE_USERS_NOTE
+    return ""
 
 
 def _full_data_reply(last_truncated: dict[str, Any] | None, contact: str) -> str:

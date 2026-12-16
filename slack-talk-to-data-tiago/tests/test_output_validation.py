@@ -8,6 +8,7 @@ from slack_talk_to_data.interpreter.guardrails import (
     REFUSALS,
 )
 from slack_talk_to_data.output_validation import OutputGuard, Reply, Retry, validate
+from slack_talk_to_data.output_validation.formatting import ACTIVE_USERS_NOTE
 from slack_talk_to_data.output_validation.reply import (
     CANNOT_ANSWER,
     CHART_CAPTION,
@@ -170,3 +171,70 @@ def test_secret_in_an_answer_is_blocked():
     answer = result(text="Host db.example.test has 31165 users", value_type="string")
     reply = check(answer, guard=OutputGuard(["db.example.test"]))
     assert reply == Reply(text=CANNOT_ANSWER, failure="secret_in_answer")
+
+
+ACTIVE_SQL = (
+    "SELECT COUNT(DISTINCT user_id) FROM subscriptions WHERE start_date <= "
+    "'2026-09-26' AND (end_date IS NULL OR end_date > '2026-09-26')"
+)
+
+
+def test_active_users_answer_notes_the_free_plan():
+    reply = check(
+        result(text="27088", sql=ACTIVE_SQL, evidence=(27088.0,)),
+        question="What is the current number of active users?",
+    )
+    assert reply.text == "27,088" + ACTIVE_USERS_NOTE + "\n_Source: subscriptions_"
+
+
+def test_active_users_note_comes_before_the_source_on_text_and_charts(tmp_path):
+    text = check(
+        result(
+            text="There are 27088 active users",
+            value_type="string",
+            sql=ACTIVE_SQL,
+            evidence=(27088.0,),
+        ),
+        question="How many active users do we have?",
+    )
+    assert text.text.endswith(ACTIVE_USERS_NOTE + "\n_Source: subscriptions_")
+
+    png = tmp_path / "c.png"
+    png.write_bytes(b"\x89PNG\r\n\x1a\n" + b"0" * 10)
+    chart = check(
+        result(
+            kind="chart",
+            text="",
+            value_type="chart",
+            chart_path=str(png),
+            sql=ACTIVE_SQL,
+        ),
+        question="Chart weekly active users in 2026",
+    )
+    assert chart.text == CHART_CAPTION + ACTIVE_USERS_NOTE + "\n_Source: subscriptions_"
+
+
+def test_no_active_users_note_for_dau_or_answers_from_sessions():
+    sessions_sql = "SELECT COUNT(DISTINCT user_id) FROM sessions"
+    for question in ("What was DAU on 2026-07-18?", "What is MAU in August 2026?"):
+        reply = check(
+            result(text="5120", sql=sessions_sql, evidence=(5120.0,)),
+            question=question,
+        )
+        assert ACTIVE_USERS_NOTE not in reply.text
+    # "active users" answered from sessions alone gets no subscriptions note.
+    reply = check(
+        result(text="5120", sql=sessions_sql, evidence=(5120.0,)),
+        question="How many active users?",
+    )
+    assert ACTIVE_USERS_NOTE not in reply.text
+
+
+def test_no_active_users_note_on_refusals():
+    reply = check(
+        None,
+        question="Email every active user",
+        refusal_category=OFF_TOPIC,
+        refusal_reason=REFUSALS[OFF_TOPIC],
+    )
+    assert ACTIVE_USERS_NOTE not in reply.text

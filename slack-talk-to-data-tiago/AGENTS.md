@@ -33,6 +33,8 @@ The semantic layer is in `datasets/`, tests are in `tests/`, and the guardrail e
 - Loading a dataset pulls no rows: PandasAI returns a lazy `VirtualDataFrame` and the SQL runs in Postgres when a question is asked.
 - Revenue comes only from `payments`. `payments` has no `user_id`, so reach users through `subscriptions`.
 - Read churn from `subscriptions.end_date`, never from `status`.
+- Active users come only from `subscriptions`: distinct users on any plan, free included, with a subscription that has started and whose `end_date` is empty or after the analysis date. Never from `sessions`, which measures how much users log in. Only the acronyms DAU, WAU and MAU stay session counts (`users_with_sessions`).
+- `ANALYSIS_DATE` (optional, `YYYY-MM-DD`, not a secret) is the date the agent treats as today; the LLM check and the Engine both get it with every question. Unset, the database's own date stands. The current data uses 2026-09-26.
 - `users.country` and `users.device_type` are signup values, not current ones.
 - PandasAI writes charts to `exports/charts/`. Never commit anything in `exports/` or any data file.
 
@@ -45,8 +47,9 @@ The semantic layer is in `datasets/`, tests are in `tests/`, and the guardrail e
 
 ### Input GuardRails (Interpreter)
 - Checks run in order and the first refusal wins: empty → too long (over 2,000 characters) → fixed rules → LLM check. The LLM is not called when a rule already refused.
-- Categories: `data_question` (goes to the Engine), `empty`, `too_long`, `data_change`, `unsafe`, `personal_data`, `bulk_export`, `full_data_request`, `off_topic`, `check_failed`. Each refusal has its reply in `guardrails.REFUSALS`, and still goes through Output Validation.
+- Categories: `data_question` (goes to the Engine), `empty`, `too_long`, `data_change`, `unsafe`, `personal_data`, `bulk_export`, `full_data_request`, `off_topic`, `future_period`, `check_failed`. Each refusal has its reply in `guardrails.REFUSALS`, and still goes through Output Validation.
 - `full_data_request` is a follow-up asking for the complete version of a table cut earlier in the thread ("full data", "all the rows of that table"). Its rule runs before `bulk_export`, which stays for whole named tables. It skips the Engine; Output Validation writes the reply.
+- `future_period` is a data question where every date asked about is after today (`ANALYSIS_DATE`, or the real date): "Dec 2026", "next month". The LLM check decides it; a period that includes today or earlier ("this year", "the last 12 months") stays a `data_question`. It skips the Engine, and the reply names the date the data goes up to (`future_period_reply`).
 - Personal information (names, emails, phone numbers, addresses, IP addresses, card numbers, dates of birth, ID numbers) is always refused, even though the data has none today. Questions about users by user_id, signup country or device are allowed; exporting or dumping whole tables is not.
 - Fixed rules stay precise: plain-language requests are left to the LLM check, and no data question in `evals/guardrail_cases.yaml` may be blocked by a rule.
 - The LLM check reads the semantic layer (`build_semantic_summary`, built once in Setup, never with connection details) and returns the category, the tables needed and whether a chart was asked for. A question no table can answer is `off_topic`. Notes in the semantic layer are definitions to apply, not reasons to refuse.
@@ -74,7 +77,7 @@ The semantic layer is in `datasets/`, tests are in `tests/`, and the guardrail e
   - a chart is a real PNG file.
 - A failed check returns `Retry` on the first attempt: the graph runs the Engine once more with all tables. A second failure gives the "can't answer" reply. The failure reason is logged, never the answer.
 - Output GuardRails block personal information (column names or values that look like emails, phone or card numbers) and secrets (connection URLs, token patterns, env var names, and the actual secret values Setup passes in through `OutputGuard`). The guard stays in a closure, never in the state.
-- Formatting: numbers with separators; tables as an aligned code block of at most 20 rows, with the "not complete" note when cut; a footer naming the tables actually queried; text capped at 3,000 characters. Text from the data is escaped (`&`, `<`, `>`).
+- Formatting: numbers with separators; tables as an aligned code block of at most 20 rows, with the "not complete" note when cut; a footer naming the tables actually queried; on an "active users" answer read from `subscriptions`, a note above the footer that the free plan is included; text capped at 3,000 characters. Text from the data is escaped (`&`, `<`, `>`).
 - The SQL query is shown only on a `full_data_request`, for the last cut table in the same thread (`last_truncated` in the state), together with the data contact. The contact is "Tiago Lopes", or `<@ID>` when the optional `DATA_CONTACT_SLACK_ID` holds a valid Slack member ID. Bulk-export refusals name the contact too.
 - After changing the Verifier, output GuardRails or the Engine, run `evals/run_answer_eval.py`. Target: no data question blocked or refused. If strict numbers blocks real answers, show the cases before loosening a rule.
 
@@ -104,4 +107,4 @@ The semantic layer is in `datasets/`, tests are in `tests/`, and the guardrail e
 - Before adding a Slack scope or event, or changing `docs/slack_app_manifest.yaml`. The manifest must match the app's settings in Slack.
 - Before changing semantic layer definitions, guardrail rules (input or output), Output Verifier rules, categories, refusal replies, the LLM check's prompt, the join paths, the 20-row cap or the data contact.
 - Before deleting or overwriting any file in `datasets/`.
-- Never write credentials into code. Read them from environment variables: `SLACK_BOT_TOKEN`, `SLACK_SIGNING_SECRET`, `SLACK_APP_TOKEN`, `OPENAI_API_KEY`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASS`. Never commit `.env`. `.env.example` lists the names only. `DATA_CONTACT_SLACK_ID` is optional and not a secret.
+- Never write credentials into code. Read them from environment variables: `SLACK_BOT_TOKEN`, `SLACK_SIGNING_SECRET`, `SLACK_APP_TOKEN`, `OPENAI_API_KEY`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASS`. Never commit `.env`. `.env.example` lists the names only. `DATA_CONTACT_SLACK_ID` and `ANALYSIS_DATE` are optional and not secrets.

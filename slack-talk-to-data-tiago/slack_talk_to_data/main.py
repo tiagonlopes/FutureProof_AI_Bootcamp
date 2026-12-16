@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 import os
 import re
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -71,6 +72,10 @@ SECRET_ENV_VARS = (
 # Set DATA_CONTACT_SLACK_ID (a Slack member ID, not a secret) to @mention them.
 DATA_CONTACT_NAME = "Tiago Lopes"
 _SLACK_MEMBER_ID = re.compile(r"[UW][A-Z0-9]{2,}")
+
+# The date the agent treats as today, e.g. 2026-09-26 for a data snapshot.
+# Optional and not a secret. Unset: the database's own date stands.
+ANALYSIS_DATE_VAR = "ANALYSIS_DATE"
 
 _PLACEHOLDER = re.compile(r"\$\{([A-Z0-9_]+)\}")
 
@@ -140,6 +145,19 @@ def data_contact() -> str:
     return DATA_CONTACT_NAME
 
 
+def analysis_date() -> str | None:
+    """ANALYSIS_DATE as YYYY-MM-DD, or None when it is unset or empty."""
+    value = os.environ.get(ANALYSIS_DATE_VAR, "").strip()
+    if not value:
+        return None
+    try:
+        return date.fromisoformat(value).isoformat()
+    except ValueError:
+        raise SetupError(
+            f"{ANALYSIS_DATE_VAR} must be a date like 2026-09-26, or empty."
+        ) from None
+
+
 def output_guard() -> OutputGuard:
     """The output GuardRails, loaded with the secret values to block."""
     return OutputGuard(os.environ.get(name, "") for name in SECRET_ENV_VARS)
@@ -149,6 +167,7 @@ def setup() -> CompiledStateGraph:
     """Run once at start-up. Returns the compiled question graph."""
     load_dotenv()
     check_env()
+    today = analysis_date()
     # Draw charts straight to image files. The default macOS backend opens a
     # window, and macOS kills the process if that happens off the main thread,
     # which is where Slack questions run.
@@ -173,6 +192,7 @@ def setup() -> CompiledStateGraph:
         model=LLM_MODEL,
         semantic_summary=build_semantic_summary(datasets),
         table_names=list(by_name),
+        today=today,
     )
     return build_graph(
         by_name,
@@ -180,6 +200,7 @@ def setup() -> CompiledStateGraph:
         output_guard=output_guard(),
         contact=data_contact(),
         checkpointer=InMemorySaver(),
+        today=today,
     )
 
 

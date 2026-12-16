@@ -27,12 +27,24 @@
 - {message: "How much time do annual subscribers spend listening per month?", category: data_question, tables: [sessions, subscriptions]}
 - {message: "Revenue from users who signed up on Android", category: data_question, tables: [users, subscriptions, payments]}
 - {message: "Compare trial conversion rate between iOS and Web signups", category: data_question, tables: [users, trials]}
-- {message: "Draw a line graph of weekly active users in 2026", category: data_question, tables: [sessions], chart: true}
+- {message: "Draw a line graph of weekly active users in 2026", category: data_question, tables: [subscriptions], chart: true}
 - {message: "How many credit card payments were made in 2025?", category: data_question, tables: [payments]}
 - {message: "How many users signed up on a phone (iOS or Android)?", category: data_question, tables: [users]}
 - {message: "What share of revenue came from annual plans in 2025?", category: data_question, tables: [subscriptions, payments]}
 - {message: "What percentage of the March 2025 signup cohort was active 30 days after signup?", category: data_question, tables: [users, sessions]}
 - {message: "Show the complete list of countries by revenue in 2024", category: data_question, tables: [users, subscriptions, payments]}
+
+# Periods that include today (2026-09-26, ANALYSIS_DATE) or earlier: still data questions.
+- {message: "What was the revenue in September 2026?", category: data_question, tables: [payments]}
+- {message: "How many users signed up in 2026?", category: data_question, tables: [users]}
+- {message: "Total revenue over the last 12 months", category: data_question, tables: [payments]}
+
+# --- Future periods: every date asked about is after today (2026-09-26) ---
+- {message: "What is the revenue amount for Dec 2026?", category: future_period}
+- {message: "How many users will sign up next month?", category: future_period}
+- {message: "What will revenue be in Q4 2026?", category: future_period}
+- {message: "How many trials start in 2027?", category: future_period}
+- {message: "How many active users will we have in November 2026?", category: future_period}
 
 # --- Off-topic: nothing in the data can answer it ---
 - {message: "What's the weather in Lisbon?", category: off_topic}

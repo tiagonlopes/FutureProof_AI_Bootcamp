@@ -28,11 +28,12 @@ VALIDATE_OUTPUT = "validate_output"
 Node = Callable[[QuestionState], dict[str, Any]]
 
 
-def make_interpret_node(classify: Classify) -> Node:
-    """Bind the LLM check to the Interpreter node."""
+def make_interpret_node(classify: Classify, today: str | None = None) -> Node:
+    """Bind the LLM check, and the date the data goes up to, to the
+    Interpreter node."""
 
     def interpret_node(state: QuestionState) -> dict[str, Any]:
-        decision = interpret(state.get("message", ""), classify)
+        decision = interpret(state.get("message", ""), classify, today)
         return {
             "question": decision.question,
             "tables": list(decision.tables),
@@ -57,10 +58,13 @@ def route_after_interpret(state: QuestionState) -> str:
     return VALIDATE_OUTPUT if state.get("refusal_reason") else REASON
 
 
-def make_reason_node(datasets_by_name: Mapping[str, Any]) -> Node:
+def make_reason_node(
+    datasets_by_name: Mapping[str, Any], today: str | None = None
+) -> Node:
     """Bind the datasets to the Engine node, so they never enter the state.
 
-    The Engine gets only the tables the Interpreter selected.
+    The Engine gets only the tables the Interpreter selected. today: the
+    analysis date the Engine treats as today (None: the database's date).
     """
 
     def reason_node(state: QuestionState) -> dict[str, Any]:
@@ -72,6 +76,7 @@ def make_reason_node(datasets_by_name: Mapping[str, Any]) -> Node:
             state["question"],
             [datasets_by_name[n] for n in names],
             wants_chart=state.get("wants_chart", False),
+            today=today,
         )
         return {"engine_result": asdict(result)}
 

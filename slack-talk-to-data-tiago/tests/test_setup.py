@@ -24,6 +24,7 @@ FAKE_ENV = {
 def fake_env(monkeypatch):
     for name, value in FAKE_ENV.items():
         monkeypatch.setenv(name, value)
+    monkeypatch.delenv("ANALYSIS_DATE", raising=False)
 
 
 def test_check_env_passes_when_all_vars_set(fake_env):
@@ -104,9 +105,15 @@ def test_setup_configures_pandasai_and_builds_the_graph(fake_env, monkeypatch):
     built = {}
 
     def fake_build_graph(
-        datasets, classify, output_guard=None, contact="", checkpointer=None
+        datasets,
+        classify,
+        output_guard=None,
+        contact="",
+        checkpointer=None,
+        today=None,
     ):
         built.update(
+            today=today,
             datasets=datasets,
             classify=classify,
             output_guard=output_guard,
@@ -134,6 +141,7 @@ def test_setup_configures_pandasai_and_builds_the_graph(fake_env, monkeypatch):
         assert f"## Table: {name}" in classifier.system_prompt
     assert FAKE_ENV["DB_HOST"] not in classifier.system_prompt  # no connection details
     assert built["contact"] == main.DATA_CONTACT_NAME
+    assert built["today"] is None  # ANALYSIS_DATE unset: the database's date
     # The output guard blocks the real secret values.
     assert built["output_guard"].check([f"host {FAKE_ENV['DB_HOST']}"]) == "secret"
 
@@ -153,6 +161,45 @@ def test_data_contact_is_a_mention_only_for_a_valid_member_id(
 ):
     monkeypatch.setenv("DATA_CONTACT_SLACK_ID", member_id)
     assert main.data_contact() == contact
+
+
+@pytest.mark.parametrize(
+    "value, expected",
+    [("2026-09-26", "2026-09-26"), ("  2026-09-26 ", "2026-09-26"), ("", None)],
+)
+def test_analysis_date_reads_an_iso_date(monkeypatch, value, expected):
+    monkeypatch.setenv("ANALYSIS_DATE", value)
+    assert main.analysis_date() == expected
+
+
+def test_analysis_date_is_none_when_unset(monkeypatch):
+    monkeypatch.delenv("ANALYSIS_DATE", raising=False)
+    assert main.analysis_date() is None
+
+
+@pytest.mark.parametrize("value", ["26/09/2026", "2026-13-01", "today"])
+def test_invalid_analysis_date_stops_setup(fake_env, monkeypatch, value):
+    monkeypatch.setattr(main, "load_dotenv", lambda: None)
+    monkeypatch.setenv("ANALYSIS_DATE", value)
+    with pytest.raises(main.SetupError, match="ANALYSIS_DATE"):
+        main.setup()
+
+
+def test_setup_gives_the_analysis_date_to_the_graph(fake_env, monkeypatch):
+    monkeypatch.setattr(main, "load_dotenv", lambda: None)
+    monkeypatch.setattr(main.pai.config, "set", lambda _: None)
+    monkeypatch.setenv("ANALYSIS_DATE", "2026-09-26")
+    built = {}
+    monkeypatch.setattr(
+        main,
+        "build_graph",
+        lambda datasets, classify, **kwargs: built.update(kwargs, classify=classify),
+    )
+
+    main.setup()
+
+    assert built["today"] == "2026-09-26"
+    assert built["classify"].today == "2026-09-26"
 
 
 def test_data_contact_defaults_to_the_name(monkeypatch):

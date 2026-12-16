@@ -71,6 +71,13 @@ def format_table(rows: list[dict[str, Any]], total_rows: int) -> tuple[str, bool
     return block, truncated
 
 
+# Active users are read from subscriptions on every plan; say so in the answer.
+ACTIVE_USERS_NOTE = (
+    "\n_Active users: everyone with a subscription active on that date, "
+    "free plan included._"
+)
+
+
 def footer(tables: Sequence[str]) -> str:
     return f"\n_Source: {', '.join(tables)}_" if tables else ""
 

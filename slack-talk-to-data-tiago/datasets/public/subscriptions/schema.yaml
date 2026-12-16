@@ -5,10 +5,17 @@ name: subscriptions
 description: >-
   One row per user's subscription. A user can hold several over time (for example monthly, then annual).
   Churn is always read from end_date, never from status. Revenue is not stored here; it lives in payments,
-  which links on subscription_id.
+  which links on subscription_id. This is the table for active users: any question that writes out the words
+  'active users' (current, daily, weekly or monthly active users, as a number, trend or chart) needs this
+  table, never sessions. Only the literal acronyms DAU, WAU and MAU come from sessions.
 
 
-  Measures (period_start, period_end and analysis_date are the dates the question asks about): active_paid_subscriptions
+  Measures (period_start, period_end and analysis_date are the dates the question asks about): active_users
+  = COUNT(DISTINCT user_id) FILTER (WHERE start_date <= analysis_date AND (end_date IS NULL OR end_date
+  > analysis_date)): Distinct users with at least one subscription active on the analysis date, on any
+  plan, free included: it has started, and its end_date is empty or after the analysis date. Never filter
+  by plan or read status for active users. For a trend (active users per week or month), take each period's
+  last day as the analysis date. active_paid_subscriptions
   = COUNT(subscription_id) FILTER (WHERE plan IN ('monthly', 'annual') AND start_date <= analysis_date
   AND (end_date IS NULL OR end_date > analysis_date)): Paid subscriptions active on the analysis date.
   Scheduled cancellations (end_date after the analysis date) still count as active. paid_subscriptions_at_period_start

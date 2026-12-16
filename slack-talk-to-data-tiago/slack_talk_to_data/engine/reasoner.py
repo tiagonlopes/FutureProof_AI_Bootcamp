@@ -102,23 +102,29 @@ class _RecordingAgent(pai.Agent):
 
 
 def ask(
-    question: str, datasets: Sequence[DataFrame], wants_chart: bool = False
+    question: str,
+    datasets: Sequence[DataFrame],
+    wants_chart: bool = False,
+    today: str | None = None,
 ) -> EngineResult:
     """Ask PandasAI one question over the given datasets.
 
     The caller passes only the tables the question needs. With wants_chart,
     PandasAI must return a chart (it retries if its code returns another type).
+    today: the analysis date ("2026-09-26") to treat as today, or None to let
+    the database's own date stand.
     """
     if not question or not question.strip():
         return EngineResult(kind="error", error="Empty question.")
 
+    prompt = with_today(question, today)
     try:
         agent = _RecordingAgent(list(datasets))
         if wants_chart:
             with _CHART_LOCK:
-                response = agent.chat(question, output_type="plot")
+                response = agent.chat(prompt, output_type="plot")
         else:
-            response = agent.chat(question)
+            response = agent.chat(prompt)
     except Exception as exc:  # PandasAI, LLM or database failure
         return EngineResult(kind="error", error=f"{type(exc).__name__}: {exc}")
 
@@ -126,6 +132,18 @@ def ask(
         response,
         queries=list(agent.recorded_queries),
         evidence=sorted(agent.recorded_evidence),
+    )
+
+
+def with_today(question: str, today: str | None) -> str:
+    """Put the analysis date in front of the question, so "today", "current"
+    and periods counted back from now use it instead of CURRENT_DATE."""
+    if not today:
+        return question
+    return (
+        f"Today is {today}. Use this date for 'today', 'now', 'current' and "
+        "periods counted back from now; never use CURRENT_DATE, NOW() or the "
+        f"system date.\n\nQuestion: {question}"
     )
 
 

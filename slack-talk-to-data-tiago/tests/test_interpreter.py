@@ -8,6 +8,7 @@ from slack_talk_to_data.interpreter.guardrails import (
     DATA_CHANGE,
     DATA_QUESTION,
     EMPTY,
+    FUTURE_PERIOD,
     MAX_QUESTION_LENGTH,
     OFF_TOPIC,
     REFUSALS,
@@ -94,3 +95,25 @@ def test_data_question_passes_tables_and_chart_flag():
     assert decision.refusal_reason is None
     assert decision.tables == ("subscriptions", "payments")
     assert decision.wants_chart is True
+
+
+def test_future_period_reply_names_the_analysis_date():
+    classify = FakeClassify(Classification(FUTURE_PERIOD))
+
+    decision = interpret("Revenue for Dec 2026?", classify, today="2026-09-26")
+
+    assert decision.refusal_category == FUTURE_PERIOD
+    assert decision.refusal_reason == (
+        "I can't answer about dates after 2026-09-26: the data only goes up to "
+        "that day."
+    )
+    assert decision.tables == ()
+
+
+def test_future_period_reply_without_an_analysis_date_names_the_real_date():
+    decision = interpret(
+        "Revenue in 2099?", FakeClassify(Classification(FUTURE_PERIOD))
+    )
+
+    assert decision.refusal_category == FUTURE_PERIOD
+    assert "dates after 20" in decision.refusal_reason

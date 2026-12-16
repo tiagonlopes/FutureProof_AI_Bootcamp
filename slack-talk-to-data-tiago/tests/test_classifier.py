@@ -11,6 +11,7 @@ from slack_talk_to_data.interpreter.classifier import Classification, Classifier
 from slack_talk_to_data.interpreter.guardrails import (
     CHECK_FAILED,
     DATA_QUESTION,
+    FUTURE_PERIOD,
     OFF_TOPIC,
     PERSONAL_DATA,
 )
@@ -139,3 +140,40 @@ def test_logs_carry_the_category_but_never_the_question(llm, caplog):
 
     assert "data_question" in caplog.text
     assert "Lisbon" not in caplog.text
+
+
+def test_future_period_is_a_category_without_tables(llm):
+    llm(answer(FUTURE_PERIOD, ["payments"]))
+
+    assert make_classifier()("Revenue for Dec 2026?") == Classification(FUTURE_PERIOD)
+
+
+def test_the_prompt_gives_the_analysis_date(llm):
+    calls = llm(answer(DATA_QUESTION, ["users"]))
+    classifier = Classifier(
+        model="gpt-test",
+        semantic_summary=SUMMARY,
+        table_names=TABLES,
+        today="2026-09-26",
+    )
+
+    classifier("How many users signed up next month?")
+
+    system = calls[0]["messages"][0]["content"]
+    assert system.startswith("Today is 2026-09-26.")
+    assert "future_period" in system
+
+
+def test_without_an_analysis_date_the_prompt_gives_the_real_date(llm, monkeypatch):
+    calls = llm(answer(DATA_QUESTION, ["users"]))
+    real_date = classifier_module.date
+
+    class FakeDate:
+        @staticmethod
+        def today():
+            return real_date(2026, 12, 16)
+
+    monkeypatch.setattr(classifier_module, "date", FakeDate)
+    make_classifier()("How many users?")
+
+    assert calls[0]["messages"][0]["content"].startswith("Today is 2026-12-16.")
