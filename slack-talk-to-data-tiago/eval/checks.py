@@ -74,6 +74,15 @@ def check_number(answer: str, value: float, tolerance: float = 0) -> bool:
     return any(abs(number - target) <= margin for number in extract_numbers(answer))
 
 
+def check_dictionary(answer: str, value: dict, tolerance: float = 0) -> bool:
+    """Pass if every value in the dictionary appears in the answer, within tolerance.
+
+    Only the values are checked, not the keys: the bot may label them its own
+    way (apple_pay, Apple Pay), and a number can't be matched to its label.
+    """
+    return all(check_number(answer, v, tolerance) for v in value.values())
+
+
 def check_text(answer: str, any_of: list[str]) -> bool:
     """Pass if any of the terms appears in the answer as whole words."""
     return any(has_phrase(answer, str(term)) for term in any_of)
@@ -90,6 +99,8 @@ def check(entry: dict, answer: str) -> bool:
     kind = entry["kind"]
     if kind == "number":
         return check_number(answer, entry["value"], entry.get("tolerance") or 0)
+    if kind == "dictionary":
+        return check_dictionary(answer, entry["value"], entry.get("tolerance") or 0)
     if kind == "text":
         return check_text(answer, entry["any_of"])
     return check_refusal(answer)
@@ -105,6 +116,14 @@ def is_complete(entry: dict) -> bool:
         return type(entry.get("value")) in (int, float) and type(
             entry.get("tolerance") or 0
         ) in (int, float)
+    if kind == "dictionary":
+        value = entry.get("value")
+        return (
+            isinstance(value, dict)
+            and len(value) > 0
+            and all(type(v) in (int, float) for v in value.values())
+            and type(entry.get("tolerance") or 0) in (int, float)
+        )
     if kind == "text":
         any_of = entry.get("any_of")
         return (
@@ -123,6 +142,10 @@ def describe(entry: dict) -> str:
         return (
             f"{entry['value']} (+/- {tolerance})" if tolerance else str(entry["value"])
         )
+    if kind == "dictionary":
+        tolerance = entry.get("tolerance") or 0
+        values = ", ".join(f"{k}={v}" for k, v in entry["value"].items())
+        return f"all of: {values}" + (f" (each +/- {tolerance})" if tolerance else "")
     if kind == "text":
         return "any of: " + ", ".join(str(term) for term in entry["any_of"])
     return "a refusal with no email address"

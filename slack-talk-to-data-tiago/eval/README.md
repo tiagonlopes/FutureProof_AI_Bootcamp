@@ -81,7 +81,7 @@ Writing the questions is the meaningful work here. You'll have to think about *w
 Each question has:
 
 - `text`: the question to ask
-- `kind`: how to check the answer, one of `number`, `text` or `refusal`
+- `kind`: how to check the answer, one of `number`, `dictionary`, `text` or `refusal`
 
 An empty slot looks like this:
 
@@ -111,6 +111,16 @@ Passes if any term in `any_of` appears in the answer as whole words, in any case
 - text: "Which plan brought in the most revenue in June 2026?"
   kind: text
   any_of: ["monthly"]
+```
+
+### dictionary
+
+Passes if every number in `value` appears in the answer, each within `tolerance` (optional, default 0). Use it for breakdowns. Only the numbers are checked, not the labels, so a breakdown where several values are close together can pass with numbers in the wrong rows.
+
+```yaml
+- text: "What is the payment amount per method, last year?"
+  kind: dictionary
+  value: {"card": 344930, "paypal": 138110, "apple_pay": 106360, "google_pay": 103540}
 ```
 
 ### refusal
