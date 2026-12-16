@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-A Slack agent that answers natural-language questions about the company's data. People ask in plain language, in Slack, and get back an answer based on the company database. The agent uses **PandasAI v3** to reason over the data.
+A Slack agent that answers natural-language questions about the company's data. People ask in plain language, in Slack, and get back an answer based on the company database. The agent is built on **LangGraph**, which runs each question through its steps, and uses **PandasAI v3** to reason over the data.
 
 **Why it exists:** today, getting an answer from the database means writing a query or asking an analyst. This agent lets anyone in the team ask directly, in the tool they already use, and get an answer they can trust.
 
@@ -33,23 +33,24 @@ A Slack agent that answers natural-language questions about the company's data. 
 
 *Editable source: [docs/architecture.excalidraw](docs/architecture.excalidraw). It opens in [excalidraw.com](https://excalidraw.com) or the Excalidraw VS Code extension.*
 
-The system has three subsystems on the path every question takes, a separate setup step, and an external environment.
+The system has three subsystems on the path every question takes, an orchestrator that runs them, a separate setup step, and an external environment.
 
 | Part | Role |
 |---|---|
 | **Slack** | Where users ask questions and receive answers. |
+| **Orchestrator (LangGraph)** | Runs every question through the three subsystems as one graph, with each subsystem as a node. It carries the question's state from step to step, sends refused questions straight to Output Validation, and keeps each Slack thread's history apart. It decides the order of steps, not the answers. |
 | **Interpreter** | **Input Taker** receives the message and works out the question, including whether a chart was requested. **GuardRails** stops out-of-scope, unsafe or data-changing requests before they reach the engine. |
 | **Engine** | **PandasAI v3 Reasoner** turns the question into an analysis of the database, guided by the semantic layer, and produces a text answer or a chart. |
 | **Output Validation** | **Output Verifier** checks that the answer is backed by the data that was retrieved and is in a form Slack can show. **GuardRails** blocks answers that contain invented figures or content that should not be shared. |
-| **Setup** (once, at start-up) | Loads the env file and configures PandasAI. It is not a step a question goes through, so it sits outside the engine. |
+| **Setup** (once, at start-up) | Loads the env file, configures PandasAI, loads the semantic layer and builds the graph. It is not a step a question goes through, so it sits outside the engine and the graph. |
 | **External Environment** | **Env file:** keys and settings, read at start-up. **Semantic layer:** PandasAI schema (YAML) that describes tables, columns, measures and how they join. **Database (dbase):** the source of truth for every answer. |
 
 **How a question flows**
 
-1. A user posts a question in Slack.
-2. The Interpreter takes the message and checks it against the input guardrails.
+1. A user posts a question in Slack, which hands it to the Orchestrator.
+2. The Interpreter takes the message and checks it against the input guardrails. A refused question skips step 3.
 3. The Engine's Reasoner uses the semantic layer to understand the data, queries the database and builds a text or chart answer.
-4. Output Validation checks the answer against the retrieved data and the output guardrails.
+4. Output Validation checks the answer against the retrieved data and the output guardrails. Refusals pass through here too.
 5. The answer, or a clear "can't answer this from the data", goes back to Slack.
 
 ## Key Inputs and Outputs
@@ -75,5 +76,6 @@ The system has three subsystems on the path every question takes, a separate set
 | Answers must be trustworthy, with no invented data | The database is the only source. Guardrails sit on both sides of the engine, and an Output Verifier checks each answer against the retrieved data before it is sent. |
 | The agent must understand business terms correctly | A semantic layer, passed to PandasAI as its schema, tells the Reasoner what each table, column and measure means. Reusing the week 2 layer keeps definitions consistent with the text-to-SQL-assistant. |
 | Some answers are better as visuals | PandasAI v3 can return either text or charts, and the output path handles both. |
-| Clear, maintainable structure | Interpreter, Engine and Output Validation each have one job and can be changed or tested on their own. Setup is kept off the per-question path, so each question only passes through the steps that act on it. |
-| Protect the data | Access is read-only, and requests to change data are rejected at the input guardrails. |
+| Clear, maintainable structure | Interpreter, Engine and Output Validation each have one job and can be changed or tested on their own. They don't depend on LangGraph: the graph's nodes only call into them. Setup is kept off the per-question path, so each question only passes through the steps that act on it. |
+| Protect the data | Access is read-only, and requests to change data are rejected at the input guardrails. The question's state in the graph never holds datasets or credentials. |
+| Room to grow: more steps, follow-up questions, handing a question to a person, more users | LangGraph orchestrates the flow. New steps are new nodes, follow-ups use each Slack thread's saved state, and a question can be paused for a person with LangGraph's interrupt. Today the history is kept in memory; keeping it across restarts or several processes needs its own writable store, never the read-only database. |

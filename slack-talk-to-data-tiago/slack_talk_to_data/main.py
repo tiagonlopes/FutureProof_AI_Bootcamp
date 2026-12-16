@@ -1,0 +1,130 @@
+"""Start-up Setup and, from step 2 on, the Slack app in Socket Mode.
+
+Setup runs once at start-up: it loads `.env`, configures PandasAI v3 with
+LiteLLM and OpenAI, loads the semantic layer from `datasets/` and builds the
+LangGraph graph that every question runs through. It is not a step a question
+goes through, so it lives here and not in `engine/` or `orchestration/`.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+from pathlib import Path
+from typing import Any
+
+import pandasai as pai
+import yaml
+from dotenv import load_dotenv
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.graph.state import CompiledStateGraph
+from pandasai.data_loader.loader import DatasetLoader
+from pandasai.data_loader.semantic_layer_schema import SemanticLayerSchema
+from pandasai.dataframe.base import DataFrame
+from pandasai_litellm.litellm import LiteLLM
+
+from slack_talk_to_data.orchestration import build_graph
+
+LLM_MODEL = "gpt-4.1-mini"
+
+# Relative to the project root: run the agent from there.
+DATASETS_DIR = Path("datasets")
+DATASET_PATHS = (
+    "public/users",
+    "public/sessions",
+    "public/subscriptions",
+    "public/trials",
+    "public/payments",
+)
+
+REQUIRED_ENV_VARS = (
+    "OPENAI_API_KEY",
+    "DB_HOST",
+    "DB_PORT",
+    "DB_NAME",
+    "DB_USER",
+    "DB_PASS",
+)
+
+_PLACEHOLDER = re.compile(r"\$\{([A-Z0-9_]+)\}")
+
+
+class SetupError(RuntimeError):
+    """Start-up cannot continue: a setting is missing or invalid."""
+
+
+def check_env(required: tuple[str, ...] = REQUIRED_ENV_VARS) -> None:
+    """Fail fast, naming every required variable that is missing or empty."""
+    missing = [name for name in required if not os.environ.get(name)]
+    if missing:
+        raise SetupError(
+            "Missing environment variables: "
+            + ", ".join(missing)
+            + ". Set them in .env (see .env.example)."
+        )
+
+
+def fill_placeholders(value: Any) -> Any:
+    """Return a copy of `value` with every ${VAR} replaced from the environment.
+
+    PandasAI 3.0.0 reads schema.yaml with a plain yaml.safe_load and does not
+    expand variables, so Setup does it in memory. Real values are never written
+    to disk.
+    """
+    if isinstance(value, dict):
+        return {key: fill_placeholders(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [fill_placeholders(item) for item in value]
+    if isinstance(value, str):
+        return _PLACEHOLDER.sub(_env_value, value)
+    return value
+
+
+def _env_value(match: re.Match[str]) -> str:
+    name = match.group(1)
+    if name not in os.environ:
+        raise SetupError(f"schema.yaml uses ${{{name}}} but {name} is not set.")
+    return os.environ[name]
+
+
+def load_dataset(dataset_path: str, datasets_dir: Path = DATASETS_DIR) -> DataFrame:
+    """Load one semantic-layer dataset, e.g. "public/payments".
+
+    For a Postgres source this pulls no rows: PandasAI returns a lazy
+    VirtualDataFrame, and queries run in the database only when a question is
+    asked.
+    """
+    schema_file = datasets_dir / dataset_path / "schema.yaml"
+    raw = yaml.safe_load(schema_file.read_text(encoding="utf-8"))
+    schema = SemanticLayerSchema(**fill_placeholders(raw))
+    return DatasetLoader.create_loader_from_schema(schema, dataset_path).load()
+
+
+def load_datasets() -> list[DataFrame]:
+    """All semantic-layer datasets the Engine reasons over."""
+    return [load_dataset(path) for path in DATASET_PATHS]
+
+
+def setup() -> CompiledStateGraph:
+    """Run once at start-up. Returns the compiled question graph."""
+    load_dotenv()
+    check_env()
+    pai.config.set(
+        {
+            "llm": LiteLLM(model=LLM_MODEL),
+            # PandasAI's file log (pandasai.log) times out inside the OneDrive
+            # folder and would keep generated code and sample rows on disk.
+            "save_logs": False,
+        }
+    )
+    # In-memory checkpoints: per-thread history for follow-ups and room for
+    # human hand-off (interrupt). Lost on restart and not shared between
+    # processes; a durable checkpointer needs a writable store, never the
+    # read-only company database.
+    return build_graph(load_datasets(), checkpointer=InMemorySaver())
+
+
+if __name__ == "__main__":
+    # The Slack app arrives in step 2. Until then this only checks start-up.
+    graph = setup()
+    print("Setup OK. Graph nodes:", " -> ".join(graph.get_graph().nodes))

@@ -1,0 +1,137 @@
+"""Tests for start-up setup. No real database, OpenAI or Slack calls."""
+
+from pathlib import Path
+
+import pytest
+
+from slack_talk_to_data import main
+
+FAKE_ENV = {
+    "OPENAI_API_KEY": "sk-test",
+    "DB_HOST": "db.example.test",
+    "DB_PORT": "5432",
+    "DB_NAME": "testdb",
+    "DB_USER": "reader",
+    "DB_PASS": "secret",
+}
+
+
+@pytest.fixture
+def fake_env(monkeypatch):
+    for name, value in FAKE_ENV.items():
+        monkeypatch.setenv(name, value)
+
+
+def test_check_env_passes_when_all_vars_set(fake_env):
+    main.check_env()
+
+
+def test_check_env_names_every_missing_var(fake_env, monkeypatch):
+    monkeypatch.delenv("DB_PASS")
+    monkeypatch.setenv("OPENAI_API_KEY", "")
+
+    with pytest.raises(main.SetupError) as exc:
+        main.check_env()
+
+    assert "DB_PASS" in str(exc.value)
+    assert "OPENAI_API_KEY" in str(exc.value)
+
+
+def test_fill_placeholders_replaces_nested_values(fake_env):
+    raw = {
+        "name": "payments",
+        "source": {"connection": {"host": "${DB_HOST}", "port": "${DB_PORT}"}},
+        "columns": [{"name": "amount_usd", "description": "Cash in USD"}],
+    }
+
+    filled = main.fill_placeholders(raw)
+
+    assert filled["source"]["connection"] == {
+        "host": "db.example.test",
+        "port": "5432",
+    }
+    assert filled["columns"] == raw["columns"]
+    # The input is not changed in place.
+    assert raw["source"]["connection"]["host"] == "${DB_HOST}"
+
+
+def test_fill_placeholders_fails_on_unknown_var(monkeypatch):
+    monkeypatch.delenv("DB_HOST", raising=False)
+
+    with pytest.raises(main.SetupError, match="DB_HOST"):
+        main.fill_placeholders({"host": "${DB_HOST}"})
+
+
+@pytest.mark.parametrize("dataset_path", main.DATASET_PATHS)
+def test_every_semantic_layer_file_loads_without_touching_the_db(
+    fake_env, dataset_path
+):
+    df = main.load_dataset(dataset_path)
+
+    connection = df.schema.source.connection
+    assert connection.host == "db.example.test"
+    assert connection.port == 5432
+    assert connection.password == "secret"
+    assert df.schema.source.table == dataset_path.split("/")[1]
+
+
+def test_load_dataset_does_not_write_real_values_to_disk(fake_env):
+    schema_file = Path(main.DATASETS_DIR, "public/payments/schema.yaml")
+    before = schema_file.read_text()
+
+    main.load_dataset("public/payments")
+
+    assert schema_file.read_text() == before
+    assert "${DB_HOST}" in before
+
+
+def test_load_datasets_returns_every_table_in_order(fake_env):
+    datasets = main.load_datasets()
+
+    assert [df.schema.name for df in datasets] == [
+        p.split("/")[1] for p in main.DATASET_PATHS
+    ]
+
+
+def test_setup_configures_pandasai_and_builds_the_graph(fake_env, monkeypatch):
+    monkeypatch.setattr(main, "load_dotenv", lambda: None)
+    configured = {}
+    monkeypatch.setattr(main.pai.config, "set", configured.update)
+    built = {}
+
+    def fake_build_graph(datasets, checkpointer=None):
+        built.update(datasets=datasets, checkpointer=checkpointer)
+        return "compiled graph"
+
+    monkeypatch.setattr(main, "build_graph", fake_build_graph)
+
+    graph = main.setup()
+
+    assert graph == "compiled graph"
+    assert configured["llm"].model == main.LLM_MODEL
+    assert configured["save_logs"] is False
+    assert [df.schema.name for df in built["datasets"]] == [
+        p.split("/")[1] for p in main.DATASET_PATHS
+    ]
+    assert isinstance(built["checkpointer"], main.InMemorySaver)
+
+
+def test_setup_returns_a_runnable_graph(fake_env, monkeypatch):
+    monkeypatch.setattr(main, "load_dotenv", lambda: None)
+    monkeypatch.setattr(main.pai.config, "set", lambda _: None)
+
+    graph = main.setup()
+
+    assert {"interpret", "reason", "validate_output"} <= set(graph.get_graph().nodes)
+
+
+def test_setup_stops_before_configuring_when_env_is_missing(monkeypatch):
+    monkeypatch.setattr(main, "load_dotenv", lambda: None)
+    for name in FAKE_ENV:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(
+        main.pai.config, "set", lambda _: pytest.fail("configured anyway")
+    )
+
+    with pytest.raises(main.SetupError):
+        main.setup()
