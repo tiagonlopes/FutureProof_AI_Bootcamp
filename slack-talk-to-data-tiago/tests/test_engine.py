@@ -53,7 +53,10 @@ def test_passes_question_and_exactly_the_given_datasets(chat):
 
     ask("How many users?", DATASETS)
 
-    assert calls == [("How many users?", tuple(DATASETS), None)]
+    assert len(calls) == 1
+    question, dfs, output_type = calls[0]
+    assert question.endswith("Question: How many users?")
+    assert (dfs, output_type) == (tuple(DATASETS), None)
 
 
 def test_analysis_date_is_put_in_front_of_the_question(chat):
@@ -68,9 +71,19 @@ def test_analysis_date_is_put_in_front_of_the_question(chat):
     assert calls[0][0].endswith("Question: How many active users?")
 
 
-def test_without_an_analysis_date_the_question_is_unchanged():
-    assert reasoner.with_today("How many users?", None) == "How many users?"
-    assert reasoner.with_today("How many users?", "") == "How many users?"
+def test_without_an_analysis_date_only_the_calendar_periods_are_added():
+    for today in (None, ""):
+        prompt = reasoner.with_today("How many users?", today)
+        assert "Today is" not in prompt
+        assert prompt == f"{reasoner.CALENDAR_PERIODS}\n\nQuestion: How many users?"
+
+
+def test_last_year_means_the_previous_calendar_year(chat):
+    calls = chat(StringResponse("ok", "code"))
+
+    ask("Payment amount per method, last year?", DATASETS, today="2026-09-26")
+
+    assert "'Last year' means the previous calendar year" in calls[0][0]
 
 
 def test_chart_is_forced_only_when_asked_for(chat):

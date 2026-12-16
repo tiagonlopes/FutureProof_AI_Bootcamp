@@ -142,10 +142,42 @@ def test_logs_carry_the_category_but_never_the_question(llm, caplog):
     assert "Lisbon" not in caplog.text
 
 
-def test_future_period_is_a_category_without_tables(llm):
-    llm(answer(FUTURE_PERIOD, ["payments"]))
+def test_data_question_carries_the_period_start(llm):
+    llm(
+        json.dumps(
+            {
+                **json.loads(answer(DATA_QUESTION, ["payments"])),
+                "period_start": "2026-12-01",
+            }
+        )
+    )
 
-    assert make_classifier()("Revenue for Dec 2026?") == Classification(FUTURE_PERIOD)
+    result = make_classifier()("Revenue for Dec 2026?")
+
+    assert result == Classification(DATA_QUESTION, ("payments",), False, "2026-12-01")
+
+
+@pytest.mark.parametrize("period_start", [None, "December", "2026-13-01", 20261201])
+def test_a_missing_or_malformed_period_start_is_ignored(llm, period_start):
+    llm(
+        json.dumps(
+            {
+                **json.loads(answer(DATA_QUESTION, ["payments"])),
+                "period_start": period_start,
+            }
+        )
+    )
+
+    result = make_classifier()("Revenue?")
+
+    assert result == Classification(DATA_QUESTION, ("payments",), False, None)
+
+
+def test_the_llm_no_longer_decides_future_period(llm):
+    # Comparing dates is the Input Taker's job: as a category it is unexpected.
+    llm(answer(FUTURE_PERIOD))
+
+    assert make_classifier()("Revenue for Dec 2026?") == Classification(CHECK_FAILED)
 
 
 def test_the_prompt_gives_the_analysis_date(llm):
@@ -161,7 +193,7 @@ def test_the_prompt_gives_the_analysis_date(llm):
 
     system = calls[0]["messages"][0]["content"]
     assert system.startswith("Today is 2026-09-26.")
-    assert "future_period" in system
+    assert '"period_start"' in system
 
 
 def test_without_an_analysis_date_the_prompt_gives_the_real_date(llm, monkeypatch):

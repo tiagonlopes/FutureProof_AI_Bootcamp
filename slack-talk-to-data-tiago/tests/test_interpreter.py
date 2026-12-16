@@ -97,10 +97,16 @@ def test_data_question_passes_tables_and_chart_flag():
     assert decision.wants_chart is True
 
 
-def test_future_period_reply_names_the_analysis_date():
-    classify = FakeClassify(Classification(FUTURE_PERIOD))
+def dated(period_start):
+    return FakeClassify(
+        Classification(DATA_QUESTION, ("payments",), False, period_start)
+    )
 
-    decision = interpret("Revenue for Dec 2026?", classify, today="2026-09-26")
+
+def test_a_period_starting_after_today_is_refused_naming_the_date():
+    decision = interpret(
+        "Revenue for Dec 2026?", dated("2026-12-01"), today="2026-09-26"
+    )
 
     assert decision.refusal_category == FUTURE_PERIOD
     assert decision.refusal_reason == (
@@ -110,10 +116,21 @@ def test_future_period_reply_names_the_analysis_date():
     assert decision.tables == ()
 
 
-def test_future_period_reply_without_an_analysis_date_names_the_real_date():
-    decision = interpret(
-        "Revenue in 2099?", FakeClassify(Classification(FUTURE_PERIOD))
-    )
+@pytest.mark.parametrize(
+    "period_start",
+    ["2026-09-01", "2026-09-26", "2026-08-01", "2025-01-01", None],
+    ids=["this month", "today", "last month", "last year", "no period"],
+)
+def test_a_period_starting_today_or_earlier_is_answered(period_start):
+    decision = interpret("Revenue?", dated(period_start), today="2026-09-26")
+
+    assert decision.refusal_category is None
+    assert decision.tables == ("payments",)
+
+
+def test_without_an_analysis_date_the_real_date_is_used():
+    decision = interpret("Revenue in 2099?", dated("2099-01-01"))
 
     assert decision.refusal_category == FUTURE_PERIOD
     assert "dates after 20" in decision.refusal_reason
+    assert interpret("Revenue in 2001?", dated("2001-01-01")).refusal_category is None

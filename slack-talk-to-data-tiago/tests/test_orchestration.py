@@ -413,7 +413,7 @@ def test_future_period_skips_the_engine_and_names_the_date(engine):
     calls = engine(EngineResult(kind="text", text="0"))
     dated = build_graph(
         DATASETS,
-        FakeClassify(Classification(FUTURE_PERIOD)),
+        FakeClassify(Classification(DATA_QUESTION, ("payments",), False, "2026-12-01")),
         checkpointer=InMemorySaver(),
         today="2026-09-26",
     )

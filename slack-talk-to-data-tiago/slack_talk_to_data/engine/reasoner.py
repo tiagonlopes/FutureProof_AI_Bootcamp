@@ -135,16 +135,28 @@ def ask(
     )
 
 
+# How relative periods are read, so "last year" means the same thing to the
+# bot as to the people asking.
+CALENDAR_PERIODS = (
+    "'Last year' means the previous calendar year, 'last month' the previous "
+    "calendar month and 'last quarter' the previous calendar quarter; 'the "
+    "last 12 months' or 'the past 30 days' are rolling windows ending today."
+)
+
+
 def with_today(question: str, today: str | None) -> str:
-    """Put the analysis date in front of the question, so "today", "current"
-    and periods counted back from now use it instead of CURRENT_DATE."""
-    if not today:
-        return question
-    return (
-        f"Today is {today}. Use this date for 'today', 'now', 'current' and "
-        "periods counted back from now; never use CURRENT_DATE, NOW() or the "
-        f"system date.\n\nQuestion: {question}"
-    )
+    """Put the analysis date and the meaning of relative periods in front of
+    the question, so "today", "current" and "last year" use them instead of
+    CURRENT_DATE. Without a date, only the meaning of the periods is added."""
+    lines = []
+    if today:
+        lines.append(
+            f"Today is {today}. Use this date for 'today', 'now', 'current' and "
+            "periods counted back from now; never use CURRENT_DATE, NOW() or the "
+            "system date."
+        )
+    lines.append(CALENDAR_PERIODS)
+    return " ".join(lines) + f"\n\nQuestion: {question}"
 
 
 def _collect_numbers(df: pd.DataFrame, evidence: set[float]) -> None:

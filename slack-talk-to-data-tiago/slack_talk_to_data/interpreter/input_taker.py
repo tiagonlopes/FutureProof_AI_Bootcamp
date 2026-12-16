@@ -49,8 +49,9 @@ class InputDecision:
 def interpret(
     message: str | None, classify: Classify, today: str | None = None
 ) -> InputDecision:
-    """today: the date the data goes up to (ANALYSIS_DATE), named in the
-    future_period reply; None uses the real date."""
+    """today: the date the data goes up to (ANALYSIS_DATE, YYYY-MM-DD); None
+    uses the real date. A data question whose period starts after it is
+    refused with future_period, and the reply names it."""
     question = " ".join(_MENTION.sub(" ", message or "").split())
 
     if not question:
@@ -63,14 +64,17 @@ def interpret(
         return _refuse(question, rule)
 
     result = classify(question)
-    if result.category == FUTURE_PERIOD:
+    if result.category != DATA_QUESTION:
+        return _refuse(question, result.category)
+    # The LLM reads the period's first day; the comparison with today is
+    # plain code, so a past month is never refused by a misjudged date.
+    current = today or date.today().isoformat()
+    if result.period_start and result.period_start > current:
         return InputDecision(
             question=question,
             refusal_category=FUTURE_PERIOD,
-            refusal_reason=future_period_reply(today or date.today().isoformat()),
+            refusal_reason=future_period_reply(current),
         )
-    if result.category != DATA_QUESTION:
-        return _refuse(question, result.category)
     return InputDecision(
         question=question, tables=result.tables, wants_chart=result.wants_chart
     )
