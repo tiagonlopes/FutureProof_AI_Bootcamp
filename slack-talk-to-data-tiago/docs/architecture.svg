@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1480" height="820" viewBox="0 0 1480 820" font-family="Helvetica, Arial, sans-serif">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1e1e1e"/></marker></defs>
+<rect width="1480" height="820" fill="#ffffff"/>
+<rect x="20" y="175" width="110" height="70" rx="14" fill="#e5dbff" stroke="#1e1e1e" stroke-width="2"/>
+<text x="75.0" y="213.5" font-size="20" fill="#1e1e1e" text-anchor="middle">Slack</text>
+<polyline points="130,210 270,210" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#ah)"/>
+<text x="200" y="240.8" font-size="16" fill="#1e1e1e" text-anchor="middle">Input</text>
+<text x="200" y="260.8" font-size="16" fill="#1e1e1e" text-anchor="middle">message</text>
+<rect x="1340" y="175" width="110" height="70" rx="14" fill="#e5dbff" stroke="#1e1e1e" stroke-width="2"/>
+<text x="1395.0" y="213.5" font-size="20" fill="#1e1e1e" text-anchor="middle">Slack</text>
+<polyline points="1190,210 1340,210" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#ah)"/>
+<text x="1265" y="240.8" font-size="16" fill="#1e1e1e" text-anchor="middle">Output</text>
+<text x="1265" y="260.8" font-size="16" fill="#1e1e1e" text-anchor="middle">message</text>
+<text x="285" y="25.6" font-size="22" fill="#1971c2" text-anchor="start">Talk to Your Data Agent</text>
+<rect x="270" y="40" width="920" height="445" rx="14" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<text x="300" y="78.0" font-size="20" fill="#1e1e1e" text-anchor="start">Interpreter</text>
+<rect x="290" y="92" width="240" height="233" rx="14" fill="#ffc9c9" stroke="#1e1e1e" stroke-width="2" stroke-dasharray="8 6"/>
+<rect x="315" y="128" width="190" height="60" rx="14" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<text x="410.0" y="161.5" font-size="20" fill="#1e1e1e" text-anchor="middle">Input Taker</text>
+<rect x="330" y="225" width="160" height="55" rx="14" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<text x="410.0" y="256.0" font-size="20" fill="#1e1e1e" text-anchor="middle">GuardRails</text>
+<text x="570" y="78.0" font-size="20" fill="#1e1e1e" text-anchor="start">Engine</text>
+<rect x="560" y="92" width="330" height="233" rx="14" fill="#ffec99" stroke="#1e1e1e" stroke-width="2" stroke-dasharray="8 6"/>
+<rect x="590" y="160" width="280" height="85" rx="14" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<text x="730.0" y="183.2" font-size="18" fill="#1e1e1e" text-anchor="middle">PandasAI v3 – Reasoner</text>
+<text x="730.0" y="205.7" font-size="18" fill="#1e1e1e" text-anchor="middle">answers with text</text>
+<text x="730.0" y="228.2" font-size="18" fill="#1e1e1e" text-anchor="middle">or a chart</text>
+<text x="920" y="78.0" font-size="20" fill="#1e1e1e" text-anchor="start">Output Validation</text>
+<rect x="910" y="92" width="260" height="233" rx="14" fill="#b2f2bb" stroke="#1e1e1e" stroke-width="2" stroke-dasharray="8 6"/>
+<rect x="935" y="128" width="210" height="60" rx="14" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<text x="1040.0" y="161.5" font-size="20" fill="#1e1e1e" text-anchor="middle">Output Verifier</text>
+<rect x="960" y="225" width="160" height="55" rx="14" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<text x="1040.0" y="256.0" font-size="20" fill="#1e1e1e" text-anchor="middle">GuardRails</text>
+<polyline points="505,158 590,195" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#ah)"/>
+<polyline points="870,195 935,158" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="290" y="370" width="240" height="88" rx="14" fill="#e9ecef" stroke="#1e1e1e" stroke-width="2" stroke-dasharray="8 6"/>
+<text x="410.0" y="395.7" font-size="17" fill="#1e1e1e" text-anchor="middle">Setup (once, at start-up)</text>
+<text x="410.0" y="417.0" font-size="17" fill="#1e1e1e" text-anchor="middle">load env file &amp;</text>
+<text x="410.0" y="438.2" font-size="17" fill="#1e1e1e" text-anchor="middle">configure PandasAI</text>
+<polyline points="530,405 585,327" fill="none" stroke="#1e1e1e" stroke-width="2" stroke-dasharray="8 6" marker-end="url(#ah)"/>
+<text x="588" y="384.0" font-size="15" fill="#495057" text-anchor="start">configures</text>
+<rect x="270" y="535" width="920" height="235" rx="14" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<text x="285" y="797.6" font-size="22" fill="#f08c00" text-anchor="start">External Environment</text>
+<rect x="330" y="590" width="120" height="120" rx="14" fill="#ffffff" stroke="#1e1e1e" stroke-width="2"/>
+<text x="390.0" y="631.7" font-size="17" fill="#1e1e1e" text-anchor="middle">Env file</text>
+<text x="390.0" y="653.0" font-size="17" fill="#1e1e1e" text-anchor="middle">(keys &amp;</text>
+<text x="390.0" y="674.2" font-size="17" fill="#1e1e1e" text-anchor="middle">settings)</text>
+<polyline points="390,590 390,458" fill="none" stroke="#1e1e1e" stroke-width="2" stroke-dasharray="8 6" marker-end="url(#ah)"/>
+<rect x="520" y="585" width="240" height="130" rx="14" fill="#d0ebff" stroke="#1e1e1e" stroke-width="2"/>
+<text x="640.0" y="621.1" font-size="17" fill="#1e1e1e" text-anchor="middle">Semantic layer</text>
+<text x="640.0" y="642.4" font-size="17" fill="#1e1e1e" text-anchor="middle">PandasAI schema (YAML)</text>
+<text x="640.0" y="663.6" font-size="17" fill="#1e1e1e" text-anchor="middle">reused from week 2</text>
+<text x="640.0" y="684.9" font-size="17" fill="#1e1e1e" text-anchor="middle">text-to-SQL-assistant</text>
+<polyline points="680,585 680,245" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#ah)"/>
+<text x="672" y="505.0" font-size="15" fill="#495057" text-anchor="end">meaning of tables,</text>
+<text x="672" y="523.8" font-size="15" fill="#495057" text-anchor="end">columns &amp; measures</text>
+<path d="M790,604 L790,686 A65.0,14 0 0 0 920,686 L920,604" fill="#ffffff" stroke="#1e1e1e" stroke-width="2"/>
+<ellipse cx="855.0" cy="604" rx="65.0" ry="14" fill="#ffffff" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M790,631.3333333333334 A65.0,14 0 0 0 920,631.3333333333334" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<path d="M790,658.6666666666666 A65.0,14 0 0 0 920,658.6666666666666" fill="none" stroke="#1e1e1e" stroke-width="2"/>
+<text x="855" y="725.6" font-size="17" fill="#1e1e1e" text-anchor="middle">Database (dbase)</text>
+<polyline points="830,590 830,245" fill="none" stroke="#1e1e1e" stroke-width="2" marker-start="url(#ah)" marker-end="url(#ah)"/>
+<text x="840" y="505.0" font-size="15" fill="#495057" text-anchor="start">queries &amp;</text>
+<text x="840" y="523.8" font-size="15" fill="#495057" text-anchor="start">results</text>
+<rect x="1215" y="560" width="245" height="120" rx="14" fill="none" stroke="#868e96" stroke-width="1"/>
+<text x="1230" y="584.8" font-size="16" fill="#495057" text-anchor="start">Legend</text>
+<polyline points="1232,612 1290,612" fill="none" stroke="#1e1e1e" stroke-width="2" marker-end="url(#ah)"/>
+<text x="1300" y="614.0" font-size="15" fill="#1e1e1e" text-anchor="start">each question</text>
+<polyline points="1232,650 1290,650" fill="none" stroke="#1e1e1e" stroke-width="2" stroke-dasharray="8 6" marker-end="url(#ah)"/>
+<text x="1300" y="652.0" font-size="15" fill="#1e1e1e" text-anchor="start">start-up only</text>
+</svg>
