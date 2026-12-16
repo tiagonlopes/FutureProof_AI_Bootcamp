@@ -1,0 +1,51 @@
+# PandasAI v3 semantic layer for public.payments.
+# Converted from ../text-to-SQL-assistant/payments.yaml (the source definitions).
+# Connection values are ${VAR} placeholders filled from .env at start-up.
+name: payments
+description: >-
+  One row per payment collected on a subscription. This is the only source of revenue. payments has no
+  user_id: to reach the user, join through subscriptions (payments.subscription_id = subscriptions.subscription_id,
+  then subscriptions.user_id = users.user_id). Revenue is cash collected on payment_date, so an annual
+  payment counts in full in the month it was paid.
+
+
+  Measures (period_start, period_end and analysis_date are the dates the question asks about): revenue_usd
+  = SUM(amount_usd) FILTER (WHERE payment_date >= period_start AND payment_date < period_end): Cash collected
+  in the period, in USD. payment_count = COUNT(payment_id) FILTER (WHERE payment_date >= period_start
+  AND payment_date < period_end): Payments made in the period. paying_users = COUNT(DISTINCT subscriptions.user_id)
+  FILTER (WHERE payment_date >= period_start AND payment_date < period_end): Distinct users with at least
+  one payment in the period. Needs the join to subscriptions. arppu_usd = revenue_usd / NULLIF(paying_users,
+  0): Average revenue per paying user in the period.
+
+
+  Derived dimensions: payment_month = DATE_TRUNC('month', payment_date)::date: Calendar month of the payment.
+  monthly_equivalent_usd = CASE WHEN subscriptions.plan = 'annual' THEN amount_usd / 12 ELSE amount_usd
+  END: Payment spread to a monthly amount, for MRR-style views. Annual payments are divided by 12; monthly
+  payments are kept as is. Needs the join to subscriptions for plan.
+source:
+  type: postgres
+  connection:
+    host: ${DB_HOST}
+    port: ${DB_PORT}
+    database: ${DB_NAME}
+    user: ${DB_USER}
+    password: ${DB_PASS}
+  table: payments
+columns:
+- name: payment_id
+  type: integer
+  description: Unique identifier for the payment. Primary key.
+- name: subscription_id
+  type: integer
+  description: The subscription the payment was made for. Joins to subscriptions.subscription_id, which
+    is also the only path to the user and the plan.
+- name: payment_date
+  type: datetime
+  description: Date when the payment was made. This is the field that places revenue in a period.
+- name: amount_usd
+  type: float
+  description: The payment amount in USD. Already in USD, so no currency conversion is needed. Sum it
+    for revenue.
+- name: method
+  type: string
+  description: The payment method used. One of card or paypal.

@@ -1,0 +1,57 @@
+# PandasAI v3 semantic layer for public.trials.
+# Converted from ../text-to-SQL-assistant/trials.yaml (the source definitions).
+# Connection values are ${VAR} placeholders filled from .env at start-up.
+name: trials
+description: >-
+  One row per free trial started by a user. A trial has a planned end (ends_at) and, once resolved, an
+  outcome and the time it was recorded (outcome_at). There is no key to subscriptions; a conversion is
+  linked to a subscription by user_id and timing.
+
+
+  Measures (period_start, period_end and analysis_date are the dates the question asks about): trials_started
+  = COUNT(trial_id) FILTER (WHERE started_at >= period_start AND started_at < period_end): Trials started
+  in the period. open_trials = COUNT(trial_id) FILTER (WHERE started_at <= analysis_date AND (outcome
+  IS NULL OR outcome_at > analysis_date)): Trials with no outcome yet on the analysis date. converted_trials
+  = COUNT(trial_id) FILTER (WHERE outcome = 'converted' AND started_at >= period_start AND started_at
+  < period_end): Trials started in the period that converted to paid. trial_conversion_rate = converted_trials
+  / NULLIF(COUNT(trial_id) FILTER (WHERE outcome IS NOT NULL AND started_at >= period_start AND started_at
+  < period_end), 0): Share of resolved trials started in the period that converted. Open trials are left
+  out of the denominator so recent cohorts are not understated.
+
+
+  Derived dimensions: trial_start_month = DATE_TRUNC('month', started_at)::date: Calendar month the trial
+  started. The cohort key for conversion analyses. trial_length_days = ends_at::date - started_at::date:
+  Planned trial length in days. days_to_outcome = outcome_at::date - started_at::date: Days from trial
+  start to the recorded outcome. Empty for open trials.
+source:
+  type: postgres
+  connection:
+    host: ${DB_HOST}
+    port: ${DB_PORT}
+    database: ${DB_NAME}
+    user: ${DB_USER}
+    password: ${DB_PASS}
+  table: trials
+columns:
+- name: trial_id
+  type: integer
+  description: Unique identifier for the trial. Primary key.
+- name: user_id
+  type: integer
+  description: The user who started the trial. Joins to users.user_id. A user may have more than one trial.
+- name: started_at
+  type: datetime
+  description: Date and time the trial started. This is the field that places a trial in a period and
+    the cohort key for conversion rates.
+- name: ends_at
+  type: datetime
+  description: Date and time the trial is scheduled to end. Always filled, so it is the planned end, not
+    proof the trial has finished. Use outcome to know whether it resolved.
+- name: outcome
+  type: string
+  description: Result of the trial. One of converted or canceled. Empty means the trial has no outcome
+    yet and is still open.
+- name: outcome_at
+  type: datetime
+  description: Date and time the outcome was recorded. Empty when outcome is empty. Can be before ends_at
+    when the user converted or cancelled early.

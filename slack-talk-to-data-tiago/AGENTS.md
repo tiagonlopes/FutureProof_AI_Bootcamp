@@ -21,7 +21,8 @@ The semantic layer is in `datasets/`, and tests are in `tests/`.
 ## Working with data
 - The database is read-only. Never write, update or delete rows or change the schema. The input GuardRails reject requests to change data.
 - Answer only from the database and the semantic layer. If the data cannot answer a question, say so. Never give general-knowledge answers, estimates or example figures.
-- The semantic layer is in `datasets/<schema>/<table>/schema.yaml` (PandasAI v3 format). It is converted from the week 2 YAMLs in `../text-to-SQL-assistant/`: users, sessions, subscriptions, trials, payments and `marts.user_activity_metrics`. The week 2 files are the source definitions. Keep the two in step.
+- The semantic layer is in `datasets/<schema>/<table>/schema.yaml` (PandasAI v3 format).
+- In `schema.yaml`, connection values are `${DB_*}` placeholders that Setup fills from `.env`. Never write real values there. Only `public` tables work: PandasAI 3.0.0 cannot query other Postgres schemas.
 - Revenue comes only from `payments`. `payments` has no `user_id`, so reach users through `subscriptions`.
 - Read churn from `subscriptions.end_date`, never from `status`.
 - `users.country` and `users.device_type` are signup values, not current ones.

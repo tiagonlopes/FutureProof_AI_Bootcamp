@@ -1,0 +1,53 @@
+# PandasAI v3 semantic layer for public.sessions.
+# Converted from ../text-to-SQL-assistant/sessions.yaml (the source definitions).
+# Connection values are ${VAR} placeholders filled from .env at start-up.
+name: sessions
+description: >-
+  One row per user session. This is the engagement table: active users, session counts, time spent and
+  activity mix. A user is active in a period if they have at least one session with session_date in that
+  period.
+
+
+  Measures (period_start, period_end and analysis_date are the dates the question asks about): total_sessions
+  = COUNT(session_id) FILTER (WHERE session_date >= period_start AND session_date < period_end): Sessions
+  in the period. active_users = COUNT(DISTINCT user_id) FILTER (WHERE session_date >= period_start AND
+  session_date < period_end): Distinct users with at least one session in the period. A one-day period
+  gives DAU, a week WAU, a month MAU. total_minutes = SUM(duration_minutes) FILTER (WHERE session_date
+  >= period_start AND session_date < period_end): Total minutes spent across all sessions in the period.
+  avg_session_minutes = AVG(duration_minutes) FILTER (WHERE session_date >= period_start AND session_date
+  < period_end): Average session length in minutes for the period. minutes_per_active_user = total_minutes
+  / NULLIF(active_users, 0): Average minutes per active user in the period. sessions_per_active_user =
+  total_sessions::numeric / NULLIF(active_users, 0): Average sessions per active user in the period.
+
+
+  Derived dimensions: session_month = DATE_TRUNC('month', session_date)::date: Calendar month of the session.
+  days_since_signup = session_date::date - users.signup_date::date: Whole days between the user's signup
+  and the session. Needs a join to users. Day 0 is the signup day; used for retention curves.
+source:
+  type: postgres
+  connection:
+    host: ${DB_HOST}
+    port: ${DB_PORT}
+    database: ${DB_NAME}
+    user: ${DB_USER}
+    password: ${DB_PASS}
+  table: sessions
+columns:
+- name: session_id
+  type: integer
+  description: Unique identifier for the session. Primary key.
+- name: user_id
+  type: integer
+  description: The user who had the session. Joins to users.user_id.
+- name: session_date
+  type: datetime
+  description: Date and time when the session occurred. This is the field that places a session, and its
+    user's activity, in a period.
+- name: duration_minutes
+  type: integer
+  description: Duration of the session in whole minutes. Sum it for total time spent; average it for typical
+    session length.
+- name: activity_type
+  type: string
+  description: The main activity performed during the session. One of browse, listen or read. One value
+    per session; a mixed session is labelled by its main activity.

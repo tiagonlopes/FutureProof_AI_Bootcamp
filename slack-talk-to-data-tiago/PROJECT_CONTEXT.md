@@ -57,7 +57,7 @@ The system has three subsystems on the path every question takes, a separate set
 **Inputs**
 
 - **Slack message:** a natural-language question, which may ask for a chart.
-- **Database:** the company data. The current semantic layer covers users, sessions, subscriptions, trials, payments and a daily user-activity metrics mart.
+- **Database:** the company data. The current semantic layer covers users, sessions, subscriptions, trials and payments. Active-user metrics (DAU, WAU, MAU) are worked out from sessions.
 - **Semantic layer:** business meaning for tables, columns and measures. Examples: revenue comes only from payments, and churn is read from the subscription end date.
 - **Env file:** credentials and settings, read once at start-up.
 

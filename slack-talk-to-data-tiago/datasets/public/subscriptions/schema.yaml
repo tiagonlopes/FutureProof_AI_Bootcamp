@@ -1,0 +1,70 @@
+# PandasAI v3 semantic layer for public.subscriptions.
+# Converted from ../text-to-SQL-assistant/subscriptions.yaml (the source definitions).
+# Connection values are ${VAR} placeholders filled from .env at start-up.
+name: subscriptions
+description: >-
+  One row per user's subscription. A user can hold several over time (for example monthly, then annual).
+  Churn is always read from end_date, never from status. Revenue is not stored here; it lives in payments,
+  which links on subscription_id.
+
+
+  Measures (period_start, period_end and analysis_date are the dates the question asks about): active_paid_subscriptions
+  = COUNT(subscription_id) FILTER (WHERE plan IN ('monthly', 'annual') AND start_date <= analysis_date
+  AND (end_date IS NULL OR end_date > analysis_date)): Paid subscriptions active on the analysis date.
+  Scheduled cancellations (end_date after the analysis date) still count as active. paid_subscriptions_at_period_start
+  = COUNT(subscription_id) FILTER (WHERE plan IN ('monthly', 'annual') AND start_date < period_start AND
+  (end_date IS NULL OR end_date >= period_start)): Paid subscriptions active at the start of the period.
+  This is the denominator for churn rates. churned_subscriptions = COUNT(subscription_id) FILTER (WHERE
+  plan IN ('monthly', 'annual') AND end_date >= period_start AND end_date < period_end): Paid subscriptions
+  whose end_date falls in the period. Churn rates use paid plans only, dividing by paid subscriptions
+  active at the start of the period. churn_rate = churned_subscriptions / NULLIF(paid_subscriptions_at_period_start,
+  0): Share of paid subscriptions active at period_start whose end_date falls in the period. Count churn
+  only for subscriptions in the denominator (started before period_start), as the golden query does. new_paid_subscriptions
+  = COUNT(subscription_id) FILTER (WHERE plan IN ('monthly', 'annual') AND start_date >= period_start
+  AND start_date < period_end): Paid subscriptions that started in the period. active_paid_subscribers
+  = COUNT(DISTINCT user_id) FILTER (WHERE plan IN ('monthly', 'annual') AND start_date <= analysis_date
+  AND (end_date IS NULL OR end_date > analysis_date)): Distinct users with at least one active paid subscription
+  on the analysis date. Use this, not a subscription count, for 'how many paying customers'.
+
+
+  Derived dimensions: tenure_band = CASE WHEN period_start - start_date < INTERVAL '6 months' THEN 'under
+  6 months' WHEN period_start - start_date < INTERVAL '12 months' THEN '6 to 12 months' WHEN period_start
+  - start_date < INTERVAL '24 months' THEN '12 to 24 months' ELSE 'over 24 months' END: How long a subscriber
+  had been paying at the start of the period being analysed. Beam cuts tenure into these four bands and
+  no others, so that groups compare across analyses. is_paid = plan IN ('monthly', 'annual'): True for
+  monthly and annual plans, false for free. start_month = DATE_TRUNC('month', start_date)::date: Calendar
+  month the subscription started, for acquisition cohorts.
+source:
+  type: postgres
+  connection:
+    host: ${DB_HOST}
+    port: ${DB_PORT}
+    database: ${DB_NAME}
+    user: ${DB_USER}
+    password: ${DB_PASS}
+  table: subscriptions
+columns:
+- name: subscription_id
+  type: integer
+  description: Unique identifier for the subscription. Primary key.
+- name: user_id
+  type: integer
+  description: The user who holds the subscription. Joins to users.user_id. A user can appear on several
+    rows.
+- name: plan
+  type: string
+  description: The subscription plan. One of free, monthly or annual. Free subscriptions never end and
+    have no end_date, so leave them out of any churn or retention calculation.
+- name: start_date
+  type: datetime
+  description: Date when the subscription started. A subscription counts as active at period_start only
+    if start_date is before period_start.
+- name: end_date
+  type: datetime
+  description: Date when the subscription ended or is scheduled to end. Empty means the subscription is
+    active. A date after the analysis date is a scheduled cancellation, and that subscription is still
+    active today. This is the field to read churn from.
+- name: status
+  type: string
+  description: Label on the subscription. One of active, expired or canceled. The label for ended subscriptions
+    switched from expired to canceled for end dates from August 2026 on, so never read churn from status.
