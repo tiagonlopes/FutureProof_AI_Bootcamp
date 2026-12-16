@@ -38,10 +38,10 @@ The system has three subsystems on the path every question takes, an orchestrato
 | Part | Role |
 |---|---|
 | **Slack** | Where users ask questions and receive answers. |
-| **Orchestrator (LangGraph)** | Runs every question through the three subsystems as one graph, with each subsystem as a node. It carries the question's state from step to step, sends refused questions straight to Output Validation, and keeps each Slack thread's history apart. It decides the order of steps, not the answers. |
+| **Orchestrator (LangGraph)** | Runs every question through the three subsystems as one graph, with each subsystem as a node. It carries the question's state from step to step, sends refused questions straight to Output Validation, sends an answer that fails its check back to the Engine once, and keeps each Slack thread's history apart. It decides the order of steps, not the answers. |
 | **Interpreter** | **Input Taker** receives the message and works out the question: it checks it against the semantic layer, picks the tables the Engine needs and notes whether a chart was requested. **GuardRails** stops off-topic, unsafe, data-changing, personal-information and bulk-export requests before they reach the engine, using fixed rules and then an LLM check; if the check can't run, the question is refused. |
 | **Engine** | **PandasAI v3 Reasoner** turns the question into an analysis of the database, guided by the semantic layer, and produces a text answer or a chart. |
-| **Output Validation** | **Output Verifier** checks that the answer is backed by the data that was retrieved and is in a form Slack can show. **GuardRails** blocks answers that contain invented figures or content that should not be shared. |
+| **Output Validation** | **Output Verifier** checks that the answer is backed by the data that was retrieved: it must come from a real query on known tables, with no data written into the code, and every number in a text answer must appear in the rows returned. An answer that fails is retried once with all tables, then replaced by "can't answer". It also puts the answer in a form Slack can show: tables of at most 20 rows (with a note when cut) and a footer naming the tables used. **GuardRails** blocks answers that contain personal information or secrets. When a table was cut, asking for the full data in the thread returns the SQL query and who to contact for the complete dataset. |
 | **Setup** (once, at start-up) | Loads the env file, configures PandasAI, loads the semantic layer and builds the graph. It is not a step a question goes through, so it sits outside the engine and the graph. |
 | **External Environment** | **Env file:** keys and settings, read at start-up. **Semantic layer:** PandasAI schema (YAML) that describes tables, columns, measures and how they join. **Database (dbase):** the source of truth for every answer. |
 
@@ -50,7 +50,7 @@ The system has three subsystems on the path every question takes, an orchestrato
 1. A user posts a question in Slack, which hands it to the Orchestrator.
 2. The Interpreter takes the message and checks it against the input guardrails. A refused question skips step 3.
 3. The Engine's Reasoner uses the semantic layer to understand the data, queries the database and builds a text or chart answer.
-4. Output Validation checks the answer against the retrieved data and the output guardrails. Refusals pass through here too.
+4. Output Validation checks the answer against the retrieved data and the output guardrails. If the check fails, the Engine tries once more with all tables. Refusals pass through here too.
 5. The answer, or a clear "can't answer this from the data", goes back to Slack.
 
 ## Key Inputs and Outputs
@@ -66,6 +66,8 @@ The system has three subsystems on the path every question takes, an orchestrato
 
 - **Text answer** posted in Slack, based on the database.
 - **Chart** posted in Slack when a visual is requested.
+- **Table** of at most 20 rows, with a note when it was cut. Asking for the full data then returns the SQL query and the contact for the complete dataset.
+- **Source footer** naming the tables each answer was read from.
 - **Refusal or clarification** when a question is out of scope, unsafe, or cannot be answered from the data.
 
 ## Design Rationale

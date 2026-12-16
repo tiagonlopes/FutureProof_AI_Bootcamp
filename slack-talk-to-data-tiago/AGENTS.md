@@ -9,7 +9,7 @@ Code lives in `slack_talk_to_data/`, one package per subsystem in the diagram:
 - `orchestration/`: the LangGraph graph. `state.py` (the state a question carries), `nodes.py` (one thin node per subsystem step), `graph.py` (`build_graph`, `run_question`).
 - `interpreter/`: Input Taker (`input_taker.py`) and input GuardRails: fixed rules (`guardrails.py`), the LLM check (`classifier.py`) and the semantic summary and join rule it uses (`semantic.py`).
 - `engine/`: the PandasAI v3 Reasoner, and nothing else.
-- `output_validation/`: Output Verifier and output GuardRails.
+- `output_validation/`: Output Verifier (`verifier.py`), output GuardRails (`guardrails.py`), Slack formatting (`formatting.py`) and `validate` (`reply.py`), which runs them in that order.
 - `slack_app.py`: the Slack layer, a Bolt app in Socket Mode (`create_app`, `handle_event`, `start`).
 - `main.py`: start-up. Setup (load `.env`, configure PandasAI with LiteLLM and OpenAI, load the semantic layer, build the graph), then start the Slack app.
 
@@ -45,7 +45,8 @@ The semantic layer is in `datasets/`, tests are in `tests/`, and the guardrail e
 
 ### Input GuardRails (Interpreter)
 - Checks run in order and the first refusal wins: empty → too long (over 2,000 characters) → fixed rules → LLM check. The LLM is not called when a rule already refused.
-- Categories: `data_question` (goes to the Engine), `empty`, `too_long`, `data_change`, `unsafe`, `personal_data`, `bulk_export`, `off_topic`, `check_failed`. Each refusal has its reply in `guardrails.REFUSALS`, and still goes through Output Validation.
+- Categories: `data_question` (goes to the Engine), `empty`, `too_long`, `data_change`, `unsafe`, `personal_data`, `bulk_export`, `full_data_request`, `off_topic`, `check_failed`. Each refusal has its reply in `guardrails.REFUSALS`, and still goes through Output Validation.
+- `full_data_request` is a follow-up asking for the complete version of a table cut earlier in the thread ("full data", "all the rows of that table"). Its rule runs before `bulk_export`, which stays for whole named tables. It skips the Engine; Output Validation writes the reply.
 - Personal information (names, emails, phone numbers, addresses, IP addresses, card numbers, dates of birth, ID numbers) is always refused, even though the data has none today. Questions about users by user_id, signup country or device are allowed; exporting or dumping whole tables is not.
 - Fixed rules stay precise: plain-language requests are left to the LLM check, and no data question in `evals/guardrail_cases.yaml` may be blocked by a rule.
 - The LLM check reads the semantic layer (`build_semantic_summary`, built once in Setup, never with connection details) and returns the category, the tables needed and whether a chart was asked for. A question no table can answer is `off_topic`. Notes in the semantic layer are definitions to apply, not reasons to refuse.
@@ -64,18 +65,32 @@ The semantic layer is in `datasets/`, tests are in `tests/`, and the guardrail e
 - `run_question` never raises: on an unexpected failure it returns Output Validation's "can't answer" reply. Messages in the same thread run one at a time.
 - Only `SLACK_BOT_TOKEN` and `SLACK_APP_TOKEN` are needed (Socket Mode). They are checked when Slack starts, so `setup()` works without them.
 
+### Output Validation
+- `validate` runs, in order: Output Verifier → output GuardRails → Slack formatting. It is a plain function: no LangGraph, no Slack.
+- The Output Verifier is strict. An answer passes only if:
+  - it came from at least one recorded query, and every query reads known tables (checked with `sqlglot`; a constant `SELECT 'text'` is not data);
+  - the generated code hard-codes no data (literal DataFrames or Series, a literal number as the result);
+  - for number and text answers, every number shown appears in the rows the queries returned, allowing for rounding at the shown precision, separators and percentages. Numbers from the question, dates and years are skipped;
+  - a chart is a real PNG file.
+- A failed check returns `Retry` on the first attempt: the graph runs the Engine once more with all tables. A second failure gives the "can't answer" reply. The failure reason is logged, never the answer.
+- Output GuardRails block personal information (column names or values that look like emails, phone or card numbers) and secrets (connection URLs, token patterns, env var names, and the actual secret values Setup passes in through `OutputGuard`). The guard stays in a closure, never in the state.
+- Formatting: numbers with separators; tables as an aligned code block of at most 20 rows, with the "not complete" note when cut; a footer naming the tables actually queried; text capped at 3,000 characters. Text from the data is escaped (`&`, `<`, `>`).
+- The SQL query is shown only on a `full_data_request`, for the last cut table in the same thread (`last_truncated` in the state), together with the data contact. The contact is "Tiago Lopes", or `<@ID>` when the optional `DATA_CONTACT_SLACK_ID` holds a valid Slack member ID. Bulk-export refusals name the contact too.
+- After changing the Verifier, output GuardRails or the Engine, run `evals/run_answer_eval.py`. Target: no data question blocked or refused. If strict numbers blocks real answers, show the cases before loosening a rule.
+
 ### LangGraph
 - LangGraph is the only orchestration framework: `langgraph >=1.3,<2.0` in `pyproject.toml`. Use its graph API (`StateGraph`, `START`, `END`, `add_conditional_edges`, checkpointers, `interrupt`). Do not add LangChain chains, agents or LLM wrappers (`langchain`, `langchain-openai`): PandasAI talks to the LLM through LiteLLM.
 - Nodes are thin: read the state, call one subsystem, return the fields they change. Subsystem logic stays in `interpreter/`, `engine/` and `output_validation/`, which never import LangGraph and can be tested on their own.
 - State (`orchestration/state.py`) holds plain data only: str, bool, numbers, None, lists and dicts. Put dataclasses in as dicts (`dataclasses.asdict`). LangGraph's checkpoint serializer warns about custom classes and will block them in a future version.
 - Never put datasets, connections or credentials in the state: checkpoints may be written to disk. `build_graph` binds the datasets to the Engine node.
-- Checkpoints are kept per Slack thread (`thread_id` = the Slack thread). The first node resets every per-question field, so nothing from an earlier question in the thread leaks into the next.
+- Checkpoints are kept per Slack thread (`thread_id` = the Slack thread). The first node resets every per-question field, so nothing from an earlier question in the thread leaks into the next. The one field kept on purpose is `last_truncated` (SQL and row count of the last cut table), for the "full data" follow-up; a new answer replaces it.
 - The checkpointer is `InMemorySaver`: history is lost on restart and not shared between processes. A durable checkpointer needs its own writable store, never the read-only company database.
-- Growing the agent means adding nodes and edges: a retry from Output Validation back to the Engine, a clarifying question, a hand-off to a person with `interrupt()`. Keep the graph diagram in `graph.py`'s docstring up to date.
+- Routes today: Interpreter → Engine or (refused) straight to Output Validation; Output Validation → Engine once more (retry with all tables) or END. Growing the agent means adding nodes and edges: a clarifying question, a hand-off to a person with `interrupt()`. Keep the graph diagram in `graph.py`'s docstring up to date.
 - LangSmith tracing stays off. It would send questions, SQL and results to an outside service.
 
 ### PandasAI
 - PandasAI v3 is the only PandasAI version in this project: `pandasai >=3.0,<4.0` in `pyproject.toml`, plus its v3 extensions `pandasai-litellm` and `pandasai-sql`. Use the v3 API (`pai.config.set`, `pai.load` or `DatasetLoader`, `pai.Agent(...).chat(question, output_type=...)`, `df.chat` or `pai.chat`). The Engine uses `pai.Agent` so it can force `output_type="plot"` when a chart was asked for. Never use the deprecated `SmartDataframe` or `SmartDatalake`, or code copied from PandasAI v2 docs and examples.
+- The Engine records every query through `_RecordingAgent`, a `pai.Agent` subclass that overrides PandasAI's internal `_execute_sql_query`. A test checks the method still exists; re-check it whenever PandasAI is upgraded.
 - Do not use `pai.follow_up`: it keeps one shared conversation for the whole process. Follow-ups go through the graph's per-thread state.
 
 ### General
@@ -87,6 +102,6 @@ The semantic layer is in `datasets/`, tests are in `tests/`, and the guardrail e
 - Before adding, moving or merging a subsystem or component, including a new graph node or route. The code, `PROJECT_CONTEXT.md` and `docs/architecture.*` must stay in step.
 - Before switching to a durable checkpointer or turning on LangSmith tracing.
 - Before adding a Slack scope or event, or changing `docs/slack_app_manifest.yaml`. The manifest must match the app's settings in Slack.
-- Before changing semantic layer definitions, guardrail rules, categories, refusal replies, the LLM check's prompt or the join paths.
+- Before changing semantic layer definitions, guardrail rules (input or output), Output Verifier rules, categories, refusal replies, the LLM check's prompt, the join paths, the 20-row cap or the data contact.
 - Before deleting or overwriting any file in `datasets/`.
-- Never write credentials into code. Read them from environment variables: `SLACK_BOT_TOKEN`, `SLACK_SIGNING_SECRET`, `SLACK_APP_TOKEN`, `OPENAI_API_KEY`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASS`. Never commit `.env`. `.env.example` lists the names only.
+- Never write credentials into code. Read them from environment variables: `SLACK_BOT_TOKEN`, `SLACK_SIGNING_SECRET`, `SLACK_APP_TOKEN`, `OPENAI_API_KEY`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASS`. Never commit `.env`. `.env.example` lists the names only. `DATA_CONTACT_SLACK_ID` is optional and not a secret.

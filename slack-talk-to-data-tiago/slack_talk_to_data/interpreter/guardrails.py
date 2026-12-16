@@ -20,6 +20,9 @@ DATA_CHANGE = "data_change"
 UNSAFE = "unsafe"
 PERSONAL_DATA = "personal_data"
 BULK_EXPORT = "bulk_export"
+# Asks for the complete version of a table cut earlier in the thread. Not an
+# error: Output Validation answers with the SQL query and the data contact.
+FULL_DATA_REQUEST = "full_data_request"
 OFF_TOPIC = "off_topic"
 CHECK_FAILED = "check_failed"
 
@@ -39,6 +42,8 @@ REFUSALS: dict[str, str] = {
         "I can't export whole tables. Ask for a total, a breakdown or a short "
         "list instead."
     ),
+    # Fallback only: Output Validation writes the real reply (query + contact).
+    FULL_DATA_REQUEST: "For full datasets, please contact the data team.",
     OFF_TOPIC: (
         "I can only answer questions the company data can answer: users, "
         "sessions, subscriptions, trials and payments."
@@ -116,6 +121,31 @@ _RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
               | card \s+ (numbers?|details) | credit \s+ card \s+ (numbers?|details|info)
               | iban | ssn | social \s+ security | passports? | national \s+ id
             )\b""",
+            _FLAGS,
+        ),
+    ),
+    (
+        # Before BULK_EXPORT: "all the rows of that table" is a follow-up to a
+        # cut table, not an export of a named table.
+        FULL_DATA_REQUEST,
+        re.compile(
+            r"""(
+                # The whole message is the request: "full data", "show me the full table".
+                ^ \W* (please \s+ )?
+                  ((can|could) \s+ (you|i) \s+ (send|give|show|get|have|see) \s+ (me \s+ )?
+                   | (give|send|show|get) \s+ (me \s+ )? )?
+                  (the \s+ )? (full|complete|entire|whole) \s+ (data|dataset|table|list|results?)
+                  (\s+ please)? \W* $
+                # Points back at an earlier answer.
+              | \b(full|complete|entire|whole) \s+ (version \s+ of \s+ )?
+                  (that|this|the \s+ (previous|last|above)) \s+ (table|list|data|results?|answer)\b
+              | \b(full|complete|entire|whole) \s+ (table|data|list|results?) \s+ (from|of|for) \s+
+                  (that|this|the \s+ (previous|last|above))\b
+              | \b(all|every) \s+ (the \s+ )?(rows?|results?) \s+ (of|in|from|for) \s+
+                  (that|this|the \s+ (previous|last|above))\b
+              | \b(the \s+ )?(rest|remaining) \s+ (of \s+ )?(the \s+ |that \s+ |this \s+ )?
+                  (rows?|results?|list|table|data)\b
+            )""",
             _FLAGS,
         ),
     ),

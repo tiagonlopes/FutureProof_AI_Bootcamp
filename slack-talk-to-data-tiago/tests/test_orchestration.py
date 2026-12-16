@@ -10,6 +10,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from slack_talk_to_data.engine import EngineResult
 from slack_talk_to_data.interpreter import Classification
 from slack_talk_to_data.interpreter.guardrails import (
+    BULK_EXPORT,
     CHECK_FAILED,
     DATA_QUESTION,
     OFF_TOPIC,
@@ -17,7 +18,9 @@ from slack_talk_to_data.interpreter.guardrails import (
 )
 from slack_talk_to_data.interpreter.input_taker import EMPTY_MESSAGE
 from slack_talk_to_data.orchestration import build_graph, nodes, run_question
-from slack_talk_to_data.output_validation.verifier import CANNOT_ANSWER
+from slack_talk_to_data.output_validation import OutputGuard
+from slack_talk_to_data.output_validation.reply import CANNOT_ANSWER
+from slack_talk_to_data.output_validation.verifier import UNBACKED_NUMBER
 
 
 class Dataset:
@@ -30,6 +33,41 @@ class Dataset:
 
 
 DATASETS = {name: Dataset(name) for name in ["users", "subscriptions", "payments"]}
+CONTACT = "Tiago Lopes"
+
+
+def answer(
+    text="31165",
+    value_type="number",
+    sql="SELECT COUNT(*) FROM users",
+    evidence=(31165.0,),
+    **kwargs,
+):
+    """An Engine result backed by a recorded query, so it passes the verifier."""
+    return EngineResult(
+        kind=kwargs.pop("kind", "text"),
+        text=text,
+        value_type=value_type,
+        queries=[{"sql": sql, "columns": ["n"], "row_count": 1}],
+        evidence=list(evidence),
+        **kwargs,
+    )
+
+
+def cut_table():
+    """A 365-row table answer: Slack shows 20 rows and keeps the SQL."""
+    rows = [{"day": f"2025-01-{i:02d}", "n": i} for i in range(1, 31)]
+    sql = "SELECT signup_date AS day, COUNT(*) AS n FROM users GROUP BY 1"
+    return answer(
+        text="", value_type="dataframe", sql=sql, table=rows, table_row_count=365
+    )
+
+
+@pytest.fixture
+def png(tmp_path):
+    path = tmp_path / "c.png"
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + b"0" * 10)
+    return str(path)
 
 
 class FakeClassify:
@@ -42,13 +80,14 @@ class FakeClassify:
 
 @pytest.fixture
 def engine(monkeypatch):
-    """Fake the Engine's ask() and record each call."""
+    """Fake the Engine's ask() and record each call. Several results are
+    returned one per call (for retries); the last one repeats."""
     calls = []
 
-    def install(result):
+    def install(*results):
         def fake_ask(question, datasets, wants_chart=False):
             calls.append((question, [d.name for d in datasets], wants_chart))
-            return result
+            return results[min(len(calls), len(results)) - 1]
 
         monkeypatch.setattr(nodes, "ask", fake_ask)
         return calls
@@ -56,9 +95,15 @@ def engine(monkeypatch):
     return install
 
 
-def make_graph(classification=None):
+def make_graph(classification=None, guard=None):
     classify = FakeClassify(classification) if classification else FakeClassify()
-    return build_graph(DATASETS, classify, checkpointer=InMemorySaver())
+    return build_graph(
+        DATASETS,
+        classify,
+        output_guard=guard,
+        contact=CONTACT,
+        checkpointer=InMemorySaver(),
+    )
 
 
 @pytest.fixture
@@ -67,17 +112,18 @@ def graph():
 
 
 def test_text_answer_runs_through_every_subsystem(engine, graph):
-    calls = engine(EngineResult(kind="text", text="31165", value_type="number"))
+    calls = engine(answer())
 
     state = run_question(graph, "  How many users?  ", thread_id="t1")
 
     assert calls == [("How many users?", ["users"], False)]
-    assert state["reply_text"] == "31165"
+    assert state["reply_text"] == "31,165\n_Source: users_"
     assert state["reply_chart_path"] is None
+    assert state["attempts"] == 0
 
 
 def test_engine_receives_only_the_selected_tables(engine):
-    calls = engine(EngineResult(kind="text", text="ok"))
+    calls = engine(answer())
     graph = make_graph(Classification(DATA_QUESTION, ("subscriptions", "payments")))
 
     run_question(graph, "ARPPU in 2025?", thread_id="t1")
@@ -85,14 +131,23 @@ def test_engine_receives_only_the_selected_tables(engine):
     assert calls[0][1] == ["subscriptions", "payments"]
 
 
-def test_wants_chart_reaches_the_engine(engine):
-    calls = engine(EngineResult(kind="chart", chart_path="exports/charts/c.png"))
+def test_wants_chart_reaches_the_engine(engine, png):
+    calls = engine(
+        answer(
+            kind="chart",
+            text="",
+            value_type="chart",
+            chart_path=png,
+            sql="SELECT 1 FROM payments",
+        )
+    )
     graph = make_graph(Classification(DATA_QUESTION, ("payments",), True))
 
     state = run_question(graph, "Plot revenue", thread_id="t1")
 
     assert calls[0][2] is True
-    assert state["reply_chart_path"] == "exports/charts/c.png"
+    assert state["reply_chart_path"] == png
+    assert state["reply_text"].endswith("_Source: payments_")
 
 
 def test_engine_falls_back_to_all_tables_if_none_selected(engine, graph):
@@ -104,13 +159,99 @@ def test_engine_falls_back_to_all_tables_if_none_selected(engine, graph):
     assert calls[0][1] == list(DATASETS)
 
 
-def test_engine_error_becomes_cannot_answer(engine, graph):
-    engine(EngineResult(kind="error", error="column not found"))
+def test_engine_error_retries_once_with_all_tables_then_cannot_answer(engine, graph):
+    calls = engine(EngineResult(kind="error", error="column not found"))
 
     state = run_question(graph, "Revenue?", thread_id="t1")
 
+    assert [c[1] for c in calls] == [["users"], list(DATASETS)]
     assert state["reply_text"] == CANNOT_ANSWER
     assert "column not found" not in state["reply_text"]
+    assert state["attempts"] == 1
+
+
+def test_unbacked_number_retries_and_the_second_answer_is_posted(engine, graph):
+    calls = engine(answer(text="About 40,000 users", value_type="string"), answer())
+
+    state = run_question(graph, "How many users?", thread_id="t1")
+
+    assert len(calls) == 2
+    assert state["reply_text"] == "31,165\n_Source: users_"
+    assert state["verification"] is None
+
+
+def test_two_failed_checks_give_cannot_answer_and_log_the_reason(engine, graph):
+    calls = engine(answer(text="About 40,000 users", value_type="string"))
+
+    state = run_question(graph, "How many users?", thread_id="t1")
+
+    assert len(calls) == 2
+    assert state["reply_text"] == CANNOT_ANSWER
+    assert state["verification"] == UNBACKED_NUMBER
+
+
+def test_attempts_reset_for_the_next_question_in_a_thread(engine, graph):
+    engine(
+        EngineResult(kind="error", error="x"),
+        EngineResult(kind="error", error="x"),
+        answer(),
+    )
+    run_question(graph, "Revenue?", thread_id="t1")
+
+    state = run_question(graph, "How many users?", thread_id="t1")
+
+    assert state["attempts"] == 0
+    assert state["reply_text"] == "31,165\n_Source: users_"
+
+
+def test_full_data_follow_up_gets_the_sql_and_the_contact(engine, graph):
+    table = cut_table()
+    engine(table)
+    first = run_question(graph, "Sessions per day in 2025", thread_id="t1")
+    assert "Showing 20 of 365 rows" in first["reply_text"]
+
+    state = run_question(graph, "full data", thread_id="t1")
+
+    sql = table.queries[0]["sql"]
+    assert state["reply_text"] == (
+        "Here is the query behind that table (365 rows):\n"
+        f"```\n{sql}\n```\n"
+        "For the complete dataset, please contact Tiago Lopes."
+    )
+
+
+def test_full_data_in_another_thread_has_no_table_to_complete(engine, graph):
+    engine(cut_table())
+    run_question(graph, "Sessions per day in 2025", thread_id="t1")
+
+    state = run_question(graph, "full data", thread_id="t2")
+
+    assert state["reply_text"].startswith("There's no cut-off table in this thread")
+    assert state["reply_text"].endswith("please contact Tiago Lopes.")
+
+
+def test_cut_table_survives_a_refusal_but_not_a_new_answer(engine, graph):
+    engine(cut_table(), answer())
+    run_question(graph, "Sessions per day in 2025", thread_id="t1")
+
+    run_question(graph, "What is the email of user 123?", thread_id="t1")
+    kept = run_question(graph, "full data", thread_id="t1")
+    run_question(graph, "How many users?", thread_id="t1")
+    after_answer = run_question(graph, "full data", thread_id="t1")
+
+    assert kept["reply_text"].startswith("Here is the query behind that table")
+    assert after_answer["reply_text"].startswith("There's no cut-off table")
+
+
+def test_bulk_export_names_the_contact(engine, graph):
+    calls = engine(answer())
+
+    state = run_question(graph, "Export all users as CSV", thread_id="t1")
+
+    assert calls == []
+    assert state["reply_text"] == (
+        REFUSALS[BULK_EXPORT] + " For full datasets, please contact Tiago Lopes."
+    )
 
 
 @pytest.mark.parametrize("category", [OFF_TOPIC, CHECK_FAILED])
@@ -144,13 +285,17 @@ def test_empty_message_gets_a_reply(engine, graph):
     assert state["engine_result"] is None
 
 
-def test_earlier_question_in_a_thread_does_not_leak_into_the_next(engine, graph):
-    engine(EngineResult(kind="chart", chart_path="c.png"))
-    chart_graph = build_graph(
-        DATASETS,
-        FakeClassify(Classification(DATA_QUESTION, ("payments",), True)),
-        checkpointer=InMemorySaver(),
+def test_earlier_question_in_a_thread_does_not_leak_into_the_next(engine, png):
+    engine(
+        answer(
+            kind="chart",
+            text="",
+            value_type="chart",
+            chart_path=png,
+            sql="SELECT 1 FROM payments",
+        )
     )
+    chart_graph = make_graph(Classification(DATA_QUESTION, ("payments",), True))
     run_question(chart_graph, "Plot revenue", thread_id="t1")
 
     state = run_question(chart_graph, "", thread_id="t1")
@@ -163,42 +308,37 @@ def test_earlier_question_in_a_thread_does_not_leak_into_the_next(engine, graph)
 
 
 def test_threads_are_kept_apart(engine, graph):
-    engine(EngineResult(kind="text", text="31165"))
+    engine(answer())
     run_question(graph, "How many users?", thread_id="t1")
 
     state = run_question(graph, "", thread_id="t2")
 
     assert state["reply_text"] == EMPTY_MESSAGE
     t1 = graph.get_state({"configurable": {"thread_id": "t1"}}).values
-    assert t1["reply_text"] == "31165"
+    assert t1["reply_text"] == "31,165\n_Source: users_"
 
 
-def test_checkpointed_state_is_plain_data_with_table_names_only(engine, graph):
-    engine(
-        EngineResult(
-            kind="text",
-            text="table",
-            table=[{"country": "PT", "revenue_usd": 10.5}],
-            code="SELECT 1",
-        )
-    )
-    run_question(graph, "Revenue by country", thread_id="t1")
+def test_checkpointed_state_is_plain_data_with_table_names_only(engine):
+    engine(cut_table())
+    graph = make_graph(guard=OutputGuard(["guarded-secret-value"]))
+    run_question(graph, "Sessions per day", thread_id="t1")
 
     saved = graph.get_state({"configurable": {"thread_id": "t1"}}).values
 
     dumped = json.dumps(saved)  # raises if anything is not plain data
-    assert "secret" not in dumped
+    assert "secret" not in dumped  # no dataset credentials, no guard values
     assert saved["tables"] == ["users"]
-    assert saved["engine_result"]["table"] == [{"country": "PT", "revenue_usd": 10.5}]
+    assert saved["engine_result"]["table_row_count"] == 365
+    assert saved["last_truncated"]["row_count"] == 365
 
 
 def test_graph_works_without_a_checkpointer(engine):
-    engine(EngineResult(kind="text", text="ok"))
+    engine(answer())
     graph = build_graph(DATASETS, FakeClassify())
 
     state = graph.invoke({"message": "How many users?"})
 
-    assert state["reply_text"] == "ok"
+    assert state["reply_text"] == "31,165\n_Source: users_"
 
 
 class CrashingGraph:

@@ -1,7 +1,11 @@
 """Builds the LangGraph graph every question runs through.
 
-    START -> interpret -> reason -> validate_output -> END
-    (a refused question goes from interpret straight to validate_output)
+    START -> interpret --> reason --> validate_output --> END
+                 |           ^             |
+                 |           +-- retry ----+  once, with all tables, when the
+                 |                            first answer fails the check
+                 +--> validate_output  (refusals and "full data" requests
+                                        skip the Engine)
 
 Setup in main.py builds it once at start-up. The Slack layer only calls
 run_question.
@@ -24,12 +28,14 @@ from slack_talk_to_data.orchestration.nodes import (
     VALIDATE_OUTPUT,
     make_interpret_node,
     make_reason_node,
+    make_validate_node,
     route_after_interpret,
-    validate_output_node,
+    route_after_validate,
 )
 from slack_talk_to_data.interpreter.input_taker import Classify
 from slack_talk_to_data.orchestration.state import QuestionState
-from slack_talk_to_data.output_validation import validate
+from slack_talk_to_data.output_validation import OutputGuard, validate
+from slack_talk_to_data.output_validation.reply import DEFAULT_CONTACT
 
 logger = logging.getLogger(__name__)
 
@@ -47,20 +53,26 @@ def _lock_for(thread_id: str) -> threading.Lock:
 def build_graph(
     datasets: Mapping[str, Any],
     classify: Classify,
+    output_guard: OutputGuard | None = None,
+    contact: str = DEFAULT_CONTACT,
     checkpointer: BaseCheckpointSaver | None = None,
 ) -> CompiledStateGraph:
-    """datasets: {table name: dataset}. classify: the Interpreter's LLM check."""
+    """datasets: {table name: dataset}. classify: the Interpreter's LLM check.
+    output_guard: the output GuardRails (holds secret values, so it stays in
+    a closure). contact: who to ask for full datasets."""
     graph = StateGraph(QuestionState)
     graph.add_node(INTERPRET, make_interpret_node(classify))
     graph.add_node(REASON, make_reason_node(datasets))
-    graph.add_node(VALIDATE_OUTPUT, validate_output_node)
+    graph.add_node(
+        VALIDATE_OUTPUT, make_validate_node(list(datasets), contact, output_guard)
+    )
 
     graph.add_edge(START, INTERPRET)
     graph.add_conditional_edges(
         INTERPRET, route_after_interpret, [REASON, VALIDATE_OUTPUT]
     )
     graph.add_edge(REASON, VALIDATE_OUTPUT)
-    graph.add_edge(VALIDATE_OUTPUT, END)
+    graph.add_conditional_edges(VALIDATE_OUTPUT, route_after_validate, [REASON, END])
     return graph.compile(checkpointer=checkpointer)
 
 

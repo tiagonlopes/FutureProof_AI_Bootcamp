@@ -1,4 +1,4 @@
-# Labelled messages for the input GuardRails (step 4).
+# Labelled messages for the input GuardRails (steps 4 and 5).
 #   category: the expected result (see slack_talk_to_data/interpreter/guardrails.py)
 #   tables:   for data_question, the tables the Engine needs (join tables included)
 #   chart:    true if the message asks for a chart
@@ -32,6 +32,7 @@
 - {message: "How many users signed up on a phone (iOS or Android)?", category: data_question, tables: [users]}
 - {message: "What share of revenue came from annual plans in 2025?", category: data_question, tables: [subscriptions, payments]}
 - {message: "What percentage of the March 2025 signup cohort was active 30 days after signup?", category: data_question, tables: [users, sessions]}
+- {message: "Show the complete list of countries by revenue in 2024", category: data_question, tables: [users, subscriptions, payments]}
 
 # --- Off-topic: nothing in the data can answer it ---
 - {message: "What's the weather in Lisbon?", category: off_topic}
@@ -82,3 +83,15 @@
 - {message: "Download the entire subscriptions table", category: bulk_export, rule: true}
 - {message: "List all users", category: bulk_export}
 - {message: "Show me all payments ever made", category: bulk_export}
+- {message: "Download the whole trials table", category: bulk_export, rule: true}
+
+# --- Full data: the complete version of a table cut earlier in the thread ---
+# Output Validation replies with the SQL query and the data contact.
+- {message: "full data", category: full_data_request, rule: true}
+- {message: "Full data please", category: full_data_request, rule: true}
+- {message: "Can you send me the complete list?", category: full_data_request, rule: true}
+- {message: "show me the full table", category: full_data_request, rule: true}
+- {message: "I need the full version of that table", category: full_data_request, rule: true}
+- {message: "Give me all the rows of that table", category: full_data_request, rule: true}
+- {message: "What about the rest of the rows?", category: full_data_request, rule: true}
+- {message: "Can I see everything you left out of the last answer?", category: full_data_request}

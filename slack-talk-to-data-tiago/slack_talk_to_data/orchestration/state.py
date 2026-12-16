@@ -6,7 +6,8 @@ Rules (see AGENTS.md):
 - Never put datasets, connections or credentials here: checkpoints may be
   written to disk. The datasets reach the Engine node through build_graph.
 - With a checkpointer, state persists per Slack thread, so the first node
-  resets every per-question field.
+  resets every per-question field. last_truncated is the one exception: it
+  is kept on purpose, so a "full data" follow-up in the thread can use it.
 """
 
 from __future__ import annotations
@@ -28,3 +29,12 @@ class QuestionState(TypedDict, total=False):
     # Output Validation: what the Slack layer posts.
     reply_text: str
     reply_chart_path: str | None
+    # Output Verifier: attempts = Engine runs already checked for this
+    # question; verification = the last failure reason (for logs); retry =
+    # send the question back to the Engine with all tables.
+    attempts: int
+    verification: str | None
+    retry: bool
+    # Thread memory, not reset per question: {"sql", "row_count"} of the last
+    # answer whose table was cut to 20 rows, or None.
+    last_truncated: dict[str, Any] | None

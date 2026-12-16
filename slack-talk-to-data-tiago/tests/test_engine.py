@@ -1,9 +1,11 @@
-"""Tests for the PandasAI v3 Reasoner. pai.chat is mocked: no OpenAI or DB calls."""
+"""Tests for the PandasAI v3 Reasoner. The Agent is faked: no OpenAI or DB calls."""
 
 import base64
+import inspect
 import io
 import json
 from dataclasses import asdict
+from decimal import Decimal
 
 import pandas as pd
 import pytest
@@ -24,13 +26,15 @@ DATASETS = ["users_df", "payments_df"]
 
 @pytest.fixture
 def chat(monkeypatch):
-    """Replace pai.Agent and record what it was built and asked with."""
+    """Replace the recording Agent and record what it was built and asked with."""
     calls = []
 
-    def install(response=None, raises=None):
+    def install(response=None, raises=None, queries=(), evidence=()):
         class FakeAgent:
             def __init__(self, dfs):
                 self.dfs = dfs
+                self.recorded_queries = list(queries)
+                self.recorded_evidence = set(evidence)
 
             def chat(self, question, output_type=None):
                 calls.append((question, tuple(self.dfs), output_type))
@@ -38,7 +42,7 @@ def chat(monkeypatch):
                     raise raises
                 return response
 
-        monkeypatch.setattr(reasoner.pai, "Agent", FakeAgent)
+        monkeypatch.setattr(reasoner, "_RecordingAgent", FakeAgent)
         return calls
 
     return install
@@ -166,3 +170,78 @@ def test_empty_question_never_reaches_pandasai(chat, question):
 
     assert result.kind == "error"
     assert calls == []
+
+
+def test_recorded_queries_and_evidence_reach_the_result(chat):
+    query = {"sql": "SELECT COUNT(*) FROM users", "columns": ["n"], "row_count": 1}
+    chat(NumberResponse(31165, "code"), queries=[query], evidence={31165.0, 1.0})
+
+    result = ask("How many users?", DATASETS)
+
+    assert result.queries == [query]
+    assert result.evidence == [1.0, 31165.0]
+
+
+def test_table_is_capped_but_keeps_the_total_row_count(chat):
+    chat(DataFrameResponse(pd.DataFrame({"n": range(150)}), "code"))
+
+    result = ask("Sessions per day", DATASETS)
+
+    assert len(result.table) == reasoner.MAX_TABLE_ROWS
+    assert result.table_row_count == 150
+
+
+@pytest.fixture
+def recording_agent(monkeypatch):
+    """A _RecordingAgent whose real query runner is replaced by `rows`."""
+
+    def install(df):
+        monkeypatch.setattr(
+            reasoner.pai.Agent, "_execute_sql_query", lambda self, query: df
+        )
+        agent = reasoner._RecordingAgent.__new__(reasoner._RecordingAgent)
+        agent._start_recording()
+        return agent
+
+    return install
+
+
+def test_recording_agent_records_each_query_and_its_numbers(recording_agent):
+    df = pd.DataFrame(
+        {
+            "country": ["US", "PT"],
+            "revenue": [Decimal("151380.00"), Decimal("10.5")],  # Postgres NUMERIC
+            "payments": [12, 3],
+            "is_active": [True, False],
+            "month": pd.to_datetime(["2024-01-01", "2024-02-01"]),
+        }
+    )
+    agent = recording_agent(df)
+
+    returned = agent._execute_sql_query("SELECT country, revenue FROM payments")
+
+    assert returned is df
+    assert agent.recorded_queries == [
+        {
+            "sql": "SELECT country, revenue FROM payments",
+            "columns": ["country", "revenue", "payments", "is_active", "month"],
+            "row_count": 2,
+        }
+    ]
+    # Numbers and the row count; no booleans, dates or text.
+    assert agent.recorded_evidence == {151380.0, 10.5, 12.0, 3.0, 2.0}
+
+
+def test_evidence_is_capped(recording_agent, monkeypatch):
+    monkeypatch.setattr(reasoner, "MAX_EVIDENCE", 5)
+    agent = recording_agent(pd.DataFrame({"n": range(100)}))
+
+    agent._execute_sql_query("SELECT n FROM sessions")
+
+    assert len(agent.recorded_evidence) <= 6  # the cap, plus the row count
+
+
+def test_pandasai_still_has_the_query_method_we_record():
+    """_RecordingAgent overrides a PandasAI internal: re-check on upgrades."""
+    method = reasoner.pai.Agent._execute_sql_query
+    assert list(inspect.signature(method).parameters) == ["self", "query"]

@@ -27,6 +27,7 @@ from pandasai_litellm.litellm import LiteLLM
 
 from slack_talk_to_data.interpreter import Classifier, build_semantic_summary
 from slack_talk_to_data.orchestration import build_graph
+from slack_talk_to_data.output_validation import OutputGuard
 from slack_talk_to_data.slack_app import create_app, start
 
 LLM_MODEL = "gpt-4.1-mini"
@@ -53,6 +54,23 @@ REQUIRED_ENV_VARS = (
 # Needed only to connect to Slack, so setup() alone works without them.
 # SLACK_SIGNING_SECRET is not used in Socket Mode.
 SLACK_ENV_VARS = ("SLACK_BOT_TOKEN", "SLACK_APP_TOKEN")
+
+# Values the output GuardRails block if they ever appear in an answer. They
+# stay inside the guard object, never in the graph state or logs.
+SECRET_ENV_VARS = (
+    "DB_HOST",
+    "DB_USER",
+    "DB_PASS",
+    "OPENAI_API_KEY",
+    "SLACK_BOT_TOKEN",
+    "SLACK_APP_TOKEN",
+    "SLACK_SIGNING_SECRET",
+)
+
+# Who to ask for complete datasets, named in "full data" and export replies.
+# Set DATA_CONTACT_SLACK_ID (a Slack member ID, not a secret) to @mention them.
+DATA_CONTACT_NAME = "Tiago Lopes"
+_SLACK_MEMBER_ID = re.compile(r"[UW][A-Z0-9]{2,}")
 
 _PLACEHOLDER = re.compile(r"\$\{([A-Z0-9_]+)\}")
 
@@ -113,6 +131,20 @@ def load_datasets() -> list[DataFrame]:
     return [load_dataset(path) for path in DATASET_PATHS]
 
 
+def data_contact() -> str:
+    """The contact as Slack text: an @mention when DATA_CONTACT_SLACK_ID is a
+    valid member ID, otherwise the plain name."""
+    member_id = os.environ.get("DATA_CONTACT_SLACK_ID", "").strip()
+    if _SLACK_MEMBER_ID.fullmatch(member_id):
+        return f"<@{member_id}>"
+    return DATA_CONTACT_NAME
+
+
+def output_guard() -> OutputGuard:
+    """The output GuardRails, loaded with the secret values to block."""
+    return OutputGuard(os.environ.get(name, "") for name in SECRET_ENV_VARS)
+
+
 def setup() -> CompiledStateGraph:
     """Run once at start-up. Returns the compiled question graph."""
     load_dotenv()
@@ -142,7 +174,13 @@ def setup() -> CompiledStateGraph:
         semantic_summary=build_semantic_summary(datasets),
         table_names=list(by_name),
     )
-    return build_graph(by_name, classifier, checkpointer=InMemorySaver())
+    return build_graph(
+        by_name,
+        classifier,
+        output_guard=output_guard(),
+        contact=data_contact(),
+        checkpointer=InMemorySaver(),
+    )
 
 
 def main() -> None:

@@ -103,8 +103,16 @@ def test_setup_configures_pandasai_and_builds_the_graph(fake_env, monkeypatch):
     monkeypatch.setattr(main.pai.config, "set", configured.update)
     built = {}
 
-    def fake_build_graph(datasets, classify, checkpointer=None):
-        built.update(datasets=datasets, classify=classify, checkpointer=checkpointer)
+    def fake_build_graph(
+        datasets, classify, output_guard=None, contact="", checkpointer=None
+    ):
+        built.update(
+            datasets=datasets,
+            classify=classify,
+            output_guard=output_guard,
+            contact=contact,
+            checkpointer=checkpointer,
+        )
         return "compiled graph"
 
     monkeypatch.setattr(main, "build_graph", fake_build_graph)
@@ -125,6 +133,56 @@ def test_setup_configures_pandasai_and_builds_the_graph(fake_env, monkeypatch):
     for name in names:
         assert f"## Table: {name}" in classifier.system_prompt
     assert FAKE_ENV["DB_HOST"] not in classifier.system_prompt  # no connection details
+    assert built["contact"] == main.DATA_CONTACT_NAME
+    # The output guard blocks the real secret values.
+    assert built["output_guard"].check([f"host {FAKE_ENV['DB_HOST']}"]) == "secret"
+
+
+@pytest.mark.parametrize(
+    "member_id, contact",
+    [
+        ("U012AB3CD", "<@U012AB3CD>"),
+        ("  W0ABCDEF ", "<@W0ABCDEF>"),
+        ("", "Tiago Lopes"),
+        ("<!channel>", "Tiago Lopes"),  # never post anything but a member ID
+        ("u012ab3cd", "Tiago Lopes"),
+    ],
+)
+def test_data_contact_is_a_mention_only_for_a_valid_member_id(
+    monkeypatch, member_id, contact
+):
+    monkeypatch.setenv("DATA_CONTACT_SLACK_ID", member_id)
+    assert main.data_contact() == contact
+
+
+def test_data_contact_defaults_to_the_name(monkeypatch):
+    monkeypatch.delenv("DATA_CONTACT_SLACK_ID", raising=False)
+    assert main.data_contact() == "Tiago Lopes"
+
+
+def test_output_guard_holds_every_long_enough_secret(fake_env, monkeypatch):
+    monkeypatch.setenv("SLACK_BOT_TOKEN", "bot-token-value")
+    guard = main.output_guard()
+
+    assert guard.check(["bot-token-value"]) == "secret"
+    assert guard.check(["reader"]) == "secret"  # DB_USER
+    assert guard.check(["secret"]) == "secret"  # DB_PASS
+    assert guard.check(["There are 31,165 users."]) is None
+
+
+def test_secret_values_never_reach_the_graph_state(fake_env, monkeypatch):
+    monkeypatch.setattr(main, "load_dotenv", lambda: None)
+    monkeypatch.setattr(main.pai.config, "set", lambda _: None)
+    graph = main.setup()
+
+    state = graph.invoke(
+        {"message": "What is the database password?"},
+        config={"configurable": {"thread_id": "t1"}},
+    )
+
+    dumped = str(state)
+    for name in ("DB_HOST", "DB_PASS", "OPENAI_API_KEY"):
+        assert FAKE_ENV[name] not in dumped
 
 
 def test_setup_returns_a_runnable_graph(fake_env, monkeypatch):
