@@ -39,7 +39,7 @@ The system has three subsystems on the path every question takes, an orchestrato
 |---|---|
 | **Slack** | Where users ask questions and receive answers. |
 | **Orchestrator (LangGraph)** | Runs every question through the three subsystems as one graph, with each subsystem as a node. It carries the question's state from step to step, sends refused questions straight to Output Validation, and keeps each Slack thread's history apart. It decides the order of steps, not the answers. |
-| **Interpreter** | **Input Taker** receives the message and works out the question, including whether a chart was requested. **GuardRails** stops out-of-scope, unsafe or data-changing requests before they reach the engine. |
+| **Interpreter** | **Input Taker** receives the message and works out the question: it checks it against the semantic layer, picks the tables the Engine needs and notes whether a chart was requested. **GuardRails** stops off-topic, unsafe, data-changing, personal-information and bulk-export requests before they reach the engine, using fixed rules and then an LLM check; if the check can't run, the question is refused. |
 | **Engine** | **PandasAI v3 Reasoner** turns the question into an analysis of the database, guided by the semantic layer, and produces a text answer or a chart. |
 | **Output Validation** | **Output Verifier** checks that the answer is backed by the data that was retrieved and is in a form Slack can show. **GuardRails** blocks answers that contain invented figures or content that should not be shared. |
 | **Setup** (once, at start-up) | Loads the env file, configures PandasAI, loads the semantic layer and builds the graph. It is not a step a question goes through, so it sits outside the engine and the graph. |

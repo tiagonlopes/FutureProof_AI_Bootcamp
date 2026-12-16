@@ -51,13 +51,20 @@ class EngineResult:
     error: str | None = None
 
 
-def ask(question: str, datasets: Sequence[DataFrame]) -> EngineResult:
-    """Ask PandasAI one question over the semantic-layer datasets."""
+def ask(
+    question: str, datasets: Sequence[DataFrame], wants_chart: bool = False
+) -> EngineResult:
+    """Ask PandasAI one question over the given datasets.
+
+    The caller passes only the tables the question needs. With wants_chart,
+    PandasAI must return a chart (it retries if its code returns another type).
+    """
     if not question or not question.strip():
         return EngineResult(kind="error", error="Empty question.")
 
     try:
-        response = pai.chat(question, *datasets)
+        agent = pai.Agent(list(datasets))
+        response = agent.chat(question, output_type="plot" if wants_chart else None)
     except Exception as exc:  # PandasAI, LLM or database failure
         return EngineResult(kind="error", error=f"{type(exc).__name__}: {exc}")
 

@@ -19,6 +19,9 @@ class QuestionState(TypedDict, total=False):
     message: str
     # Interpreter
     question: str
+    tables: list[str]  # table names the Engine needs (names only, never datasets)
+    wants_chart: bool
+    refusal_category: str | None
     refusal_reason: str | None
     # Engine: an EngineResult as a dict, or None when the Engine did not run.
     engine_result: dict[str, Any] | None

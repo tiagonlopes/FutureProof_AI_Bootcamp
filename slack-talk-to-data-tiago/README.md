@@ -2,7 +2,7 @@
 
 A Slack agent that answers natural-language questions about the company database. It is built on LangGraph and uses PandasAI v3 to reason over the data. Ask a question in Slack and get back a text answer, or a chart when you ask for one. Every answer comes from the database; the agent never invents data, and says so when the data can't answer.
 
-> **Status:** early stage. The Slack layer (@mentions and DMs, replies in the thread) is built, tested with a fake Slack, and connects to the workspace over Socket Mode. The LangGraph question graph and the PandasAI Engine are tested against the real database. The Interpreter and Output Validation are pass-throughs for now: guardrails and answer checks come next.
+> **Status:** early stage. The bot answers in Slack (@mentions and DMs, in the thread). The Interpreter checks each question with input guardrails and picks the tables it needs from the semantic layer; the PandasAI Engine answers from the real database. Output Validation is still a pass-through: answer checks come next.
 
 ## Architecture
 
@@ -24,6 +24,7 @@ slack_talk_to_data/
   main.py               Start-up: Setup, then the Slack app
 datasets/public/<table>/schema.yaml   Semantic layer (users, sessions, subscriptions, trials, payments)
 docs/                   Architecture diagram, Slack app manifest
+evals/                  Guardrail evaluation set and script (run by hand)
 tests/
 ```
 
@@ -77,3 +78,11 @@ poetry run ruff format
 - The project uses **PandasAI v3 only** (`pandasai >=3.0,<4.0`, locked to 3.0.0) and **LangGraph 1.x** (`langgraph >=1.3,<2.0`).
 - The semantic layer files use `${DB_*}` placeholders for the connection; Setup fills them from `.env` in memory. Only `public` schema tables work with PandasAI 3.0.0.
 - Rules for coding agents (and a good summary for people) are in [AGENTS.md](AGENTS.md).
+
+### Evaluate the input guardrails
+
+```bash
+poetry run python evals/run_guardrail_eval.py
+```
+
+Runs the real guardrails (fixed rules + LLM check) on the labelled messages in [evals/guardrail_cases.yaml](evals/guardrail_cases.yaml) and prints a category table, table-selection mistakes and chart-detection mistakes. It calls OpenAI, so it is run by hand, never by `pytest`. Run it after changing guardrail rules, the LLM check's prompt or the join paths.

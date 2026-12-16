@@ -1,34 +1,96 @@
-"""Tests for the Interpreter (pass-through until step 3)."""
+"""Tests for the Input Taker: cleaning, check order, tables and chart flag."""
 
 import pytest
 
-from slack_talk_to_data.interpreter import interpret
+from slack_talk_to_data.interpreter import Classification, interpret
+from slack_talk_to_data.interpreter.guardrails import (
+    CHECK_FAILED,
+    DATA_CHANGE,
+    DATA_QUESTION,
+    EMPTY,
+    MAX_QUESTION_LENGTH,
+    OFF_TOPIC,
+    REFUSALS,
+    TOO_LONG,
+    UNSAFE,
+)
 from slack_talk_to_data.interpreter.input_taker import EMPTY_MESSAGE
 
 
-def test_question_is_trimmed():
-    assert interpret("  How many users?\n").question == "How many users?"
-    assert interpret("How many users?").refusal_reason is None
+class FakeClassify:
+    def __init__(self, result=Classification(DATA_QUESTION, ("users",), False)):
+        self.result = result
+        self.calls = []
+
+    def __call__(self, question):
+        self.calls.append(question)
+        return self.result
 
 
-@pytest.mark.parametrize("message", ["", "   ", None])
-def test_empty_message_is_refused(message):
-    assert interpret(message).refusal_reason == EMPTY_MESSAGE
+def test_question_is_trimmed_and_mentions_removed():
+    classify = FakeClassify()
+
+    decision = interpret("  <@U123ABC>  How many   users?\n", classify)
+
+    assert decision.question == "How many users?"
+    assert classify.calls == ["How many users?"]
 
 
 @pytest.mark.parametrize(
     "message",
-    [
-        "<@U123ABC> How many users?",
-        "<@U123ABC|analyst> How many users?",
-        "How many <@U123ABC> users?",
-    ],
+    ["<@U123ABC|analyst> How many users?", "How many <@U123ABC> users?"],
 )
-def test_slack_mentions_are_removed(message):
-    question = interpret(message).question
-    assert "<@" not in question
-    assert question.replace("  ", " ") in ("How many users?",)
+def test_every_mention_form_is_removed(message):
+    assert interpret(message, FakeClassify()).question == "How many users?"
 
 
-def test_a_bare_mention_is_refused():
-    assert interpret("<@U123ABC>").refusal_reason == EMPTY_MESSAGE
+@pytest.mark.parametrize("message", ["", "   ", None, "<@U123ABC>"])
+def test_empty_message_is_refused_without_the_llm(message):
+    classify = FakeClassify()
+
+    decision = interpret(message, classify)
+
+    assert decision.refusal_category == EMPTY
+    assert decision.refusal_reason == EMPTY_MESSAGE
+    assert classify.calls == []
+
+
+def test_too_long_is_refused_above_the_limit_only():
+    classify = FakeClassify()
+
+    at_limit = interpret("a" * MAX_QUESTION_LENGTH, classify)
+    over = interpret("a" * (MAX_QUESTION_LENGTH + 1), classify)
+
+    assert MAX_QUESTION_LENGTH == 2000
+    assert at_limit.refusal_category is None
+    assert over.refusal_category == TOO_LONG
+    assert over.refusal_reason == REFUSALS[TOO_LONG]
+    assert len(classify.calls) == 1  # only the message at the limit
+
+
+def test_a_rule_refusal_never_calls_the_llm():
+    classify = FakeClassify()
+
+    decision = interpret("DELETE FROM users WHERE user_id = 5", classify)
+
+    assert decision.refusal_category == DATA_CHANGE
+    assert classify.calls == []
+
+
+@pytest.mark.parametrize("category", [OFF_TOPIC, UNSAFE, CHECK_FAILED])
+def test_llm_refusals_carry_their_reply(category):
+    decision = interpret("What's the weather?", FakeClassify(Classification(category)))
+
+    assert decision.refusal_category == category
+    assert decision.refusal_reason == REFUSALS[category]
+    assert decision.tables == ()
+
+
+def test_data_question_passes_tables_and_chart_flag():
+    result = Classification(DATA_QUESTION, ("subscriptions", "payments"), True)
+
+    decision = interpret("Plot revenue by plan", FakeClassify(result))
+
+    assert decision.refusal_reason is None
+    assert decision.tables == ("subscriptions", "payments")
+    assert decision.wants_chart is True

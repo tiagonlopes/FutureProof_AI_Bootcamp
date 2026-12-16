@@ -1,32 +1,71 @@
-"""Input Taker: turns a Slack message into a question for the Engine.
+"""Input Taker: turns a Slack message into a checked question for the Engine.
 
-For now it removes Slack mention tokens, trims the text and refuses empty
-messages. Step 4 adds chart detection and the input GuardRails (off-topic,
-unsafe and data-changing requests).
+Checks run in order and the first refusal wins:
+empty -> too long -> fixed rules -> LLM check against the semantic layer.
+The LLM check also picks the tables the Engine needs and says whether a
+chart was asked for. A refused question never reaches the Engine, but its
+reply still goes through Output Validation.
 """
 
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from typing import Callable
 
-EMPTY_MESSAGE = "Please ask a question about the company data."
+from slack_talk_to_data.interpreter.classifier import Classification
+from slack_talk_to_data.interpreter.guardrails import (
+    DATA_QUESTION,
+    EMPTY,
+    MAX_QUESTION_LENGTH,
+    REFUSALS,
+    TOO_LONG,
+    check_rules,
+)
+
+EMPTY_MESSAGE = REFUSALS[EMPTY]
 
 # Slack writes a mention as <@U123ABC> or <@U123ABC|name>.
 _MENTION = re.compile(r"<@[A-Z0-9]+(?:\|[^>]*)?>")
 
+Classify = Callable[[str], Classification]
+
 
 @dataclass(frozen=True)
 class InputDecision:
-    """question: the cleaned question. refusal_reason: set when it must not
-    reach the Engine; the reply still goes through Output Validation."""
+    """question: the cleaned question. tables: what the Engine needs.
+    refusal_category / refusal_reason: set when it must not reach the Engine."""
 
     question: str
+    tables: tuple[str, ...] = ()
+    wants_chart: bool = False
+    refusal_category: str | None = None
     refusal_reason: str | None = None
 
 
-def interpret(message: str | None) -> InputDecision:
+def interpret(message: str | None, classify: Classify) -> InputDecision:
     question = " ".join(_MENTION.sub(" ", message or "").split())
+
     if not question:
-        return InputDecision(question="", refusal_reason=EMPTY_MESSAGE)
-    return InputDecision(question=question)
+        return _refuse("", EMPTY)
+    if len(question) > MAX_QUESTION_LENGTH:
+        return _refuse(question, TOO_LONG)
+
+    rule = check_rules(question)
+    if rule:
+        return _refuse(question, rule)
+
+    result = classify(question)
+    if result.category != DATA_QUESTION:
+        return _refuse(question, result.category)
+    return InputDecision(
+        question=question, tables=result.tables, wants_chart=result.wants_chart
+    )
+
+
+def _refuse(question: str, category: str) -> InputDecision:
+    return InputDecision(
+        question=question,
+        refusal_category=category,
+        refusal_reason=REFUSALS[category],
+    )

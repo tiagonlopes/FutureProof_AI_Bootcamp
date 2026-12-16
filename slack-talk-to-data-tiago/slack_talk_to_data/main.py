@@ -25,6 +25,7 @@ from pandasai.data_loader.semantic_layer_schema import SemanticLayerSchema
 from pandasai.dataframe.base import DataFrame
 from pandasai_litellm.litellm import LiteLLM
 
+from slack_talk_to_data.interpreter import Classifier, build_semantic_summary
 from slack_talk_to_data.orchestration import build_graph
 from slack_talk_to_data.slack_app import create_app, start
 
@@ -132,7 +133,16 @@ def setup() -> CompiledStateGraph:
     # human hand-off (interrupt). Lost on restart and not shared between
     # processes; a durable checkpointer needs a writable store, never the
     # read-only company database.
-    return build_graph(load_datasets(), checkpointer=InMemorySaver())
+    datasets = load_datasets()
+    by_name = {df.schema.name: df for df in datasets}
+    # The Interpreter's LLM check reads the semantic layer to label questions
+    # and pick the tables the Engine needs.
+    classifier = Classifier(
+        model=LLM_MODEL,
+        semantic_summary=build_semantic_summary(datasets),
+        table_names=list(by_name),
+    )
+    return build_graph(by_name, classifier, checkpointer=InMemorySaver())
 
 
 def main() -> None:

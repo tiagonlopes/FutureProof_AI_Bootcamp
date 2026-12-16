@@ -103,8 +103,8 @@ def test_setup_configures_pandasai_and_builds_the_graph(fake_env, monkeypatch):
     monkeypatch.setattr(main.pai.config, "set", configured.update)
     built = {}
 
-    def fake_build_graph(datasets, checkpointer=None):
-        built.update(datasets=datasets, checkpointer=checkpointer)
+    def fake_build_graph(datasets, classify, checkpointer=None):
+        built.update(datasets=datasets, classify=classify, checkpointer=checkpointer)
         return "compiled graph"
 
     monkeypatch.setattr(main, "build_graph", fake_build_graph)
@@ -114,10 +114,17 @@ def test_setup_configures_pandasai_and_builds_the_graph(fake_env, monkeypatch):
     assert graph == "compiled graph"
     assert configured["llm"].model == main.LLM_MODEL
     assert configured["save_logs"] is False
-    assert [df.schema.name for df in built["datasets"]] == [
-        p.split("/")[1] for p in main.DATASET_PATHS
-    ]
+    names = [p.split("/")[1] for p in main.DATASET_PATHS]
+    assert list(built["datasets"]) == names
+    assert [df.schema.name for df in built["datasets"].values()] == names
     assert isinstance(built["checkpointer"], main.InMemorySaver)
+    classifier = built["classify"]
+    assert isinstance(classifier, main.Classifier)
+    assert classifier.model == main.LLM_MODEL
+    assert classifier.table_names == tuple(names)
+    for name in names:
+        assert f"## Table: {name}" in classifier.system_prompt
+    assert FAKE_ENV["DB_HOST"] not in classifier.system_prompt  # no connection details
 
 
 def test_setup_returns_a_runnable_graph(fake_env, monkeypatch):

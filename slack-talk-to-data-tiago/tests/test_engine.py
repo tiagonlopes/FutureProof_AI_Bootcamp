@@ -24,28 +24,41 @@ DATASETS = ["users_df", "payments_df"]
 
 @pytest.fixture
 def chat(monkeypatch):
-    """Replace pai.chat and record what it was called with."""
+    """Replace pai.Agent and record what it was built and asked with."""
     calls = []
 
     def install(response=None, raises=None):
-        def fake_chat(question, *dfs):
-            calls.append((question, dfs))
-            if raises:
-                raise raises
-            return response
+        class FakeAgent:
+            def __init__(self, dfs):
+                self.dfs = dfs
 
-        monkeypatch.setattr(reasoner.pai, "chat", fake_chat)
+            def chat(self, question, output_type=None):
+                calls.append((question, tuple(self.dfs), output_type))
+                if raises:
+                    raise raises
+                return response
+
+        monkeypatch.setattr(reasoner.pai, "Agent", FakeAgent)
         return calls
 
     return install
 
 
-def test_passes_question_and_every_dataset_to_pandasai(chat):
+def test_passes_question_and_exactly_the_given_datasets(chat):
     calls = chat(StringResponse("ok", "code"))
 
     ask("How many users?", DATASETS)
 
-    assert calls == [("How many users?", tuple(DATASETS))]
+    assert calls == [("How many users?", tuple(DATASETS), None)]
+
+
+def test_chart_is_forced_only_when_asked_for(chat):
+    calls = chat(ChartResponse("exports/charts/c.png", "code"))
+
+    ask("Plot revenue", DATASETS, wants_chart=True)
+    ask("Revenue by month", DATASETS)
+
+    assert [c[2] for c in calls] == ["plot", None]
 
 
 def test_number_response_becomes_text(chat):

@@ -12,7 +12,7 @@ from __future__ import annotations
 import logging
 import threading
 from collections import defaultdict
-from typing import Any, Sequence
+from typing import Any, Mapping
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
@@ -22,11 +22,12 @@ from slack_talk_to_data.orchestration.nodes import (
     INTERPRET,
     REASON,
     VALIDATE_OUTPUT,
-    interpret_node,
+    make_interpret_node,
     make_reason_node,
     route_after_interpret,
     validate_output_node,
 )
+from slack_talk_to_data.interpreter.input_taker import Classify
 from slack_talk_to_data.orchestration.state import QuestionState
 from slack_talk_to_data.output_validation import validate
 
@@ -44,11 +45,13 @@ def _lock_for(thread_id: str) -> threading.Lock:
 
 
 def build_graph(
-    datasets: Sequence[Any],
+    datasets: Mapping[str, Any],
+    classify: Classify,
     checkpointer: BaseCheckpointSaver | None = None,
 ) -> CompiledStateGraph:
+    """datasets: {table name: dataset}. classify: the Interpreter's LLM check."""
     graph = StateGraph(QuestionState)
-    graph.add_node(INTERPRET, interpret_node)
+    graph.add_node(INTERPRET, make_interpret_node(classify))
     graph.add_node(REASON, make_reason_node(datasets))
     graph.add_node(VALIDATE_OUTPUT, validate_output_node)
 
