@@ -1,0 +1,13 @@
+# Secrets: keep names in .env.example, values only in .env
+.env
+
+# PandasAI output
+exports/
+pandasai.log
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
